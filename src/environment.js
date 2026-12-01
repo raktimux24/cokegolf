@@ -200,7 +200,321 @@ function createFlowerPatch(seed) {
   return group;
 }
 
-// Build the full alpine valley backdrop + drifting clouds
+// Procedural high-DPI Coca-Cola Arena banner texture
+function createCokeBannerTexture(headline = 'Coca-Cola', subtitle = 'ALPINE ARENA') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d');
+
+  // Iconic Coca-Cola Red gradient
+  const grad = ctx.createLinearGradient(0, 0, 1024, 320);
+  grad.addColorStop(0, '#e30613');
+  grad.addColorStop(0.5, '#f40009');
+  grad.addColorStop(1, '#c4000a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 320);
+
+  // Subtle white inner border
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 996, 292);
+
+  // Classic white dynamic ribbon wave
+  ctx.beginPath();
+  ctx.moveTo(0, 245);
+  ctx.bezierCurveTo(260, 195, 420, 295, 720, 235);
+  ctx.bezierCurveTo(860, 205, 950, 225, 1024, 210);
+  ctx.lineTo(1024, 245);
+  ctx.bezierCurveTo(930, 260, 840, 235, 700, 265);
+  ctx.bezierCurveTo(410, 320, 250, 225, 0, 272);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.fill();
+
+  // Stylized script wordmark
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'italic bold 132px Georgia, "Times New Roman", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  ctx.fillText(headline, 512, 128);
+
+  // Crisp subtitle badge
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(subtitle, 512, 278);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Wraparound Coca-Cola can label texture
+function createCokeCanTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#f40009';
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Silver top & bottom rim bands
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, 0, 1024, 24);
+  ctx.fillRect(0, 488, 1024, 24);
+
+  // White dynamic wave
+  ctx.beginPath();
+  ctx.moveTo(0, 355);
+  ctx.bezierCurveTo(280, 280, 520, 420, 1024, 330);
+  ctx.lineTo(1024, 366);
+  ctx.bezierCurveTo(520, 456, 280, 316, 0, 388);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  // Repeat wordmark twice around cylinder with clean spacing so there is zero seam overlap
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'italic bold 78px Georgia, "Times New Roman", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Coca-Cola', 256, 232);
+  ctx.fillText('Coca-Cola', 768, 232);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createCokeBillboard(width, height, headline, subtitle, bannerTex) {
+  const group = new THREE.Group();
+
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x7c4d32, flatShading: true, roughness: 0.85 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, flatShading: true, roughness: 0.5 });
+
+  // Timber support posts
+  [-width * 0.38, width * 0.38].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, height + 1.35, 0.24), postMat);
+    post.position.set(px, (height + 1.35) / 2, 0);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    group.add(post);
+  });
+
+  // White frame backing
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.22, height + 0.22, 0.16), frameMat);
+  frame.position.set(0, height / 2 + 1.1, 0);
+  frame.castShadow = true;
+  frame.receiveShadow = true;
+  group.add(frame);
+
+  // Front & back Coca-Cola branded faces
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: bannerTex || createCokeBannerTexture(headline, subtitle),
+    roughness: 0.42,
+  });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
+  front.position.set(0, height / 2 + 1.1, 0.09);
+  group.add(front);
+
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
+  back.position.set(0, height / 2 + 1.1, -0.09);
+  back.rotation.y = Math.PI;
+  group.add(back);
+
+  return group;
+}
+
+function createGiantCokeCan(canTex, scale = 1) {
+  const group = new THREE.Group();
+
+  // Stone pedestal
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.95, 1.12, 0.45, 8),
+    new THREE.MeshStandardMaterial({ color: 0x8c97a6, flatShading: true, roughness: 0.9 })
+  );
+  base.position.y = 0.225;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  group.add(base);
+
+  // Main cylindrical can body
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.68, 0.68, 1.95, 18),
+    new THREE.MeshStandardMaterial({ map: canTex, roughness: 0.28, metalness: 0.18 })
+  );
+  body.position.y = 0.45 + 0.975;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Tapered silver aluminum top & bottom bevels
+  const silverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.72 });
+  const topRim = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.68, 0.18, 18), silverMat);
+  topRim.position.y = 0.45 + 1.95 + 0.09;
+  topRim.castShadow = true;
+  group.add(topRim);
+
+  const botRim = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.58, 0.14, 18), silverMat);
+  botRim.position.y = 0.45 + 0.07;
+  group.add(botRim);
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+function createCokeUmbrella(x, z) {
+  const group = new THREE.Group();
+  group.position.set(x, -0.35, z);
+
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.06, 2.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.5 })
+  );
+  pole.position.y = 1.1;
+  pole.castShadow = true;
+  group.add(pole);
+
+  // Alternating red & white low-poly canopy wedges
+  const canopy = new THREE.Group();
+  canopy.position.y = 2.05;
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xf40009, flatShading: true, roughness: 0.5 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, flatShading: true, roughness: 0.55 });
+  const segs = 8;
+  for (let i = 0; i < segs; i++) {
+    const wedge = new THREE.Mesh(
+      new THREE.ConeGeometry(1.35, 0.52, 3, 1, false),
+      i % 2 === 0 ? redMat : whiteMat
+    );
+    wedge.rotation.y = (i / segs) * Math.PI * 2;
+    wedge.scale.set(0.45, 1, 1);
+    wedge.position.set(Math.sin(wedge.rotation.y) * 0.45, 0, Math.cos(wedge.rotation.y) * 0.45);
+    wedge.castShadow = true;
+    canopy.add(wedge);
+  }
+  group.add(canopy);
+
+  // Little wooden bistro table underneath
+  const table = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 0.08, 10),
+    new THREE.MeshStandardMaterial({ color: 0xc98a52, flatShading: true, roughness: 0.8 })
+  );
+  table.position.y = 0.78;
+  table.castShadow = true;
+  group.add(table);
+
+  return group;
+}
+
+// Low-poly alpine cow with animated legs and grazing head
+function createAlpineCow(seed = 1) {
+  const rand = mulberry32(seed);
+  const group = new THREE.Group();
+  const isBrown = rand() > 0.55;
+  const baseColor = isBrown ? 0x8d5b3e : 0xfffaf0;
+  const spotColor = isBrown ? 0xfffaf0 : 0x2d333b;
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: baseColor, flatShading: true, roughness: 0.85 });
+  const spotMat = new THREE.MeshStandardMaterial({ color: spotColor, flatShading: true, roughness: 0.85 });
+  const snoutMat = new THREE.MeshStandardMaterial({ color: 0xf4a6a6, flatShading: true, roughness: 0.75 });
+  const hornMat = new THREE.MeshStandardMaterial({ color: 0xf3e5ab, flatShading: true, roughness: 0.7 });
+
+  // Torso
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 1.05), bodyMat);
+  torso.position.y = 0.62;
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  group.add(torso);
+
+  // Cute cow spots
+  const spot1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.28, 0.36), spotMat);
+  spot1.position.set(0, 0.68, 0.12);
+  group.add(spot1);
+  const spot2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.22, 0.24), spotMat);
+  spot2.position.set(0, 0.56, -0.32);
+  group.add(spot2);
+
+  // Articulated head group (tilts down to graze)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.76, 0.55);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.42), bodyMat);
+  head.position.set(0, 0.04, 0.16);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.16), snoutMat);
+  snout.position.set(0, -0.05, 0.4);
+  headGroup.add(snout);
+
+  [-0.17, 0.17].forEach((hx) => {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 5), hornMat);
+    horn.position.set(hx, 0.27, 0.1);
+    horn.rotation.z = hx > 0 ? -0.35 : 0.35;
+    headGroup.add(horn);
+  });
+  group.add(headGroup);
+
+  // 4 legs
+  const legs = [];
+  const legGeo = new THREE.BoxGeometry(0.14, 0.42, 0.14);
+  [
+    [-0.18, 0.21, 0.34],
+    [0.18, 0.21, 0.34],
+    [-0.18, 0.21, -0.34],
+    [0.18, 0.21, -0.34],
+  ].forEach(([lx, ly, lz]) => {
+    const leg = new THREE.Mesh(legGeo, spotMat);
+    leg.position.set(lx, ly, lz);
+    leg.castShadow = true;
+    group.add(leg);
+    legs.push(leg);
+  });
+
+  group.userData = { headGroup, legs };
+  return group;
+}
+
+// Low-poly flying alpine bird with flapping wings
+function createFlyingBird(color = 0xffffff) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.7 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf5b726, flatShading: true, roughness: 0.6 });
+
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 5), bodyMat);
+  body.rotation.x = Math.PI / 2;
+  group.add(body);
+
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.14, 4), beakMat);
+  beak.rotation.x = Math.PI / 2;
+  beak.position.z = 0.25;
+  group.add(beak);
+
+  const leftWingPivot = new THREE.Group();
+  const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.03, 0.18), bodyMat);
+  leftWing.position.set(-0.23, 0, -0.02);
+  leftWingPivot.add(leftWing);
+  group.add(leftWingPivot);
+
+  const rightWingPivot = new THREE.Group();
+  const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.03, 0.18), bodyMat);
+  rightWing.position.set(0.23, 0, -0.02);
+  rightWingPivot.add(rightWing);
+  group.add(rightWingPivot);
+
+  group.userData = { leftWingPivot, rightWingPivot };
+  return group;
+}
+
+// Build the full alpine valley backdrop + drifting clouds + Coca-Cola Arena branding
 export function createMountainEnvironment(scene) {
   const envGroup = new THREE.Group();
   const rand = mulberry32(4207);
@@ -361,14 +675,143 @@ export function createMountainEnvironment(scene) {
     clouds.push(cloud);
   }
 
+  // ---- Coca-Cola Alpine Arena Branding ----
+  const mainBannerTex = createCokeBannerTexture('Coca-Cola', 'ALPINE MINI GOLF ARENA');
+  const sideBannerTex = createCokeBannerTexture('Coca-Cola', 'ICE COLD REFRESHMENT');
+  const canTex = createCokeCanTexture();
+
+  // Hero stadium billboard behind the course horizon (-Z)
+  const heroBoard = createCokeBillboard(6.4, 2.0, 'Coca-Cola', 'ALPINE MINI GOLF ARENA', mainBannerTex);
+  heroBoard.position.set(0, -0.35, -14.2);
+  envGroup.add(heroBoard);
+
+  // Angled side stadium boards framing the left & right meadow
+  const leftBoard = createCokeBillboard(4.6, 1.5, 'Coca-Cola', 'ICE COLD REFRESHMENT', sideBannerTex);
+  leftBoard.position.set(-9.4, -0.35, -3.2);
+  leftBoard.rotation.y = 0.72;
+  envGroup.add(leftBoard);
+
+  const rightBoard = createCokeBillboard(4.6, 1.5, 'Coca-Cola', 'ICE COLD REFRESHMENT', sideBannerTex);
+  rightBoard.position.set(10.6, -0.35, -2.0);
+  rightBoard.rotation.y = -0.78;
+  envGroup.add(rightBoard);
+
+  // Giant iconic Coca-Cola cans on stone plinths
+  const leftCan = createGiantCokeCan(canTex, 1.05);
+  leftCan.position.set(-7.6, -0.35, 3.8);
+  leftCan.rotation.y = 0.6;
+  envGroup.add(leftCan);
+
+  const rightCan = createGiantCokeCan(canTex, 1.05);
+  rightCan.position.set(8.6, -0.35, 4.4);
+  rightCan.rotation.y = -0.6;
+  envGroup.add(rightCan);
+
+  // Red-and-white Coca-Cola alpine resort umbrellas
+  envGroup.add(createCokeUmbrella(-8.4, -8.8));
+  envGroup.add(createCokeUmbrella(9.2, -8.4));
+
+  // ---- Meandering Alpine Cows in the outer grasslands (strictly outside all course fairways) ----
+  const cows = [];
+  const cowZones = [
+    { cx: -14.2, cz: 7.5, rx: 2.2, rz: 2.0, speed: 0.35, phase: 0.2 },
+    { cx: -14.8, cz: -6.5, rx: 2.2, rz: 2.4, speed: 0.28, phase: 1.9 },
+    { cx: 14.5, cz: 6.2, rx: 2.2, rz: 2.0, speed: 0.32, phase: 3.4 },
+    { cx: 15.0, cz: -7.0, rx: 2.0, rz: 2.2, speed: 0.3, phase: 4.7 },
+    { cx: -9.5, cz: -19.5, rx: 2.6, rz: 1.6, speed: 0.26, phase: 2.5 },
+    { cx: 9.8, cz: -19.2, rx: 2.4, rz: 1.8, speed: 0.31, phase: 5.1 },
+  ];
+  cowZones.forEach((zone, idx) => {
+    const cow = createAlpineCow(700 + idx * 31);
+    cow.userData.zone = zone;
+    cow.userData.t = zone.phase;
+    cow.position.set(
+      zone.cx + Math.cos(zone.phase) * zone.rx,
+      -0.35,
+      zone.cz + Math.sin(zone.phase * 0.85) * zone.rz
+    );
+    envGroup.add(cow);
+    cows.push(cow);
+  });
+
+  // ---- Flocks of Low-Poly Birds gliding across the alpine sky ----
+  const birds = [];
+  const birdColors = [0xffffff, 0xf1f5f9, 0xffe4e6];
+  for (let i = 0; i < 14; i++) {
+    const bird = createFlyingBird(birdColors[i % birdColors.length]);
+    bird.userData.orbit = {
+      cx: (rand() - 0.5) * 18,
+      cz: -8 + (rand() - 0.5) * 26,
+      rx: 12 + rand() * 16,
+      rz: 10 + rand() * 14,
+      y: 9.5 + rand() * 9.0,
+      speed: (0.28 + rand() * 0.25) * (i % 2 === 0 ? 1 : -1),
+      angle: rand() * Math.PI * 2,
+      flapSpeed: 6.5 + rand() * 3.5,
+      flapPhase: rand() * Math.PI * 2,
+    };
+    bird.scale.setScalar(0.85 + rand() * 0.4);
+    envGroup.add(bird);
+    birds.push(bird);
+  }
+
   scene.add(envGroup);
 
+  let envElapsed = 0;
   return {
     group: envGroup,
     update(dt) {
+      envElapsed += dt;
       for (const c of clouds) {
         c.position.x += c.userData.speed * dt;
         if (c.position.x > 85) c.position.x = -85;
+      }
+
+      // Animate meandering cows
+      for (const cow of cows) {
+        const z = cow.userData.zone;
+        cow.userData.t += dt * z.speed;
+        const t = cow.userData.t;
+        // Occasional gentle grazing pause
+        const grazeWave = Math.sin(t * 0.7);
+        const isGrazing = grazeWave > 0.65;
+        if (!isGrazing) {
+          const nx = z.cx + Math.cos(t) * z.rx;
+          const nz = z.cz + Math.sin(t * 0.85) * z.rz;
+          const dx = nx - cow.position.x;
+          const dz = nz - cow.position.z;
+          if (Math.hypot(dx, dz) > 0.001) {
+            cow.rotation.y = Math.atan2(dx, dz);
+          }
+          cow.position.set(nx, -0.35, nz);
+        }
+        const { headGroup, legs } = cow.userData;
+        const targetHeadPitch = isGrazing ? 0.55 + Math.sin(envElapsed * 5) * 0.1 : Math.sin(envElapsed * 2) * 0.05;
+        headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * Math.min(1, dt * 6);
+        const legSwing = isGrazing ? 0 : Math.sin(envElapsed * 5.2) * 0.28;
+        legs[0].rotation.x = legSwing;
+        legs[1].rotation.x = -legSwing;
+        legs[2].rotation.x = -legSwing;
+        legs[3].rotation.x = legSwing;
+      }
+
+      // Animate flying birds
+      for (const bird of birds) {
+        const o = bird.userData.orbit;
+        o.angle += dt * o.speed;
+        const nx = o.cx + Math.cos(o.angle) * o.rx;
+        const nz = o.cz + Math.sin(o.angle) * o.rz;
+        const ny = o.y + Math.sin(envElapsed * 1.4 + o.flapPhase) * 0.45;
+        const dx = nx - bird.position.x;
+        const dz = nz - bird.position.z;
+        if (Math.hypot(dx, dz) > 0.001) {
+          bird.rotation.y = Math.atan2(dx, dz);
+        }
+        bird.position.set(nx, ny, nz);
+
+        const flap = Math.sin(envElapsed * o.flapSpeed + o.flapPhase) * 0.52;
+        bird.userData.leftWingPivot.rotation.z = flap;
+        bird.userData.rightWingPivot.rotation.z = -flap;
       }
     },
   };
