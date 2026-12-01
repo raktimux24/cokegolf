@@ -25,6 +25,7 @@ export class GolfPhysics {
     this.sinkTimer = 0;
     this.bladeCooldown = 0;
     this.stallTimer = 0;
+    this.stalled = false;
   }
 
   placeAt(hole, x, z) {
@@ -42,6 +43,7 @@ export class GolfPhysics {
     this.sinkTimer = 0;
     this.bladeCooldown = 0;
     this.stallTimer = 0;
+    this.stalled = false;
   }
 
   shoot(dirX, dirZ, speed) {
@@ -52,6 +54,7 @@ export class GolfPhysics {
     this.vel.y = 0;
     this.moving = true;
     this.stallTimer = 0;
+    this.stalled = false;
   }
 
   // Advance physics and return events: { bounced, bounceSpeed, bounceMat, sunk, water, oob }
@@ -104,7 +107,7 @@ export class GolfPhysics {
       const az = GRAVITY * n.y * n.z;
       const slopeMag = Math.hypot(ax, az);
 
-      if (!this.moving && slopeMag > 0.35) {
+      if (!this.moving && !this.stalled && slopeMag > 0.35) {
         this.moving = true;
       }
 
@@ -319,12 +322,13 @@ export class GolfPhysics {
         this.vel.z += (cdz / cupDist) * pull;
       }
 
-      // Stop check (only when on essentially flat ground)
-      if (curSpeed < STOP_SPEED && slopeMag < 0.28) {
+      // Stop check (settles cleanly on flat ground and in gentle valleys/dips)
+      if (curSpeed < STOP_SPEED && slopeMag < 0.85) {
         this.vel.x = 0;
         this.vel.z = 0;
         this.moving = false;
         this.stallTimer = 0;
+        this.stalled = true;
         break;
       }
     }
@@ -339,6 +343,7 @@ export class GolfPhysics {
           this.vel.z = 0;
           this.moving = false;
           this.stallTimer = 0;
+          this.stalled = true;
         }
       } else {
         this.stallTimer = 0;

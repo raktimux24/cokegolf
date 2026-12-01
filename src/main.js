@@ -354,9 +354,9 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Left-click anywhere on canvas when ball is at rest (or nearly stopped) starts smooth slingshot drag
+  // Left-click anywhere on canvas when ball is at rest (or creeping slowly) starts smooth slingshot drag
   const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
-  const canAim = (!physics.moving || ballSpeed < 0.14) && !physics.sunk;
+  const canAim = (!physics.moving || ballSpeed < 0.32) && !physics.sunk;
   if (e.button === 0 && canAim) {
     physics.vel.x = 0;
     physics.vel.z = 0;
@@ -527,7 +527,9 @@ function animate() {
 
     const prevX = physics.pos.x;
     const prevZ = physics.pos.z;
-    const events = physics.step(hole, dt);
+    const events = isAiming
+      ? { bounced: false, bounceSpeed: 0, bounceMat: 'wood', sunk: false, water: false, oob: false }
+      : physics.step(hole, dt);
 
     // Visual ball position + physical rolling rotation
     ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
