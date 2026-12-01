@@ -145,11 +145,12 @@ const MIN_AIM_POWER = 0.04;
 // ---------------- UI Controller ----------------
 const ui = new GameUI({
   onStart() {
-    sound.init();
+    const track = sound.startNewGameMusic();
     scores = [];
     loadHole(0);
     gameState = 'playing';
     ui.showPlaying();
+    if (track) ui.showToast(`♪ ${track.title}`);
   },
   onNextHole() {
     if (currentHoleIdx + 1 < holes.length) {
@@ -162,10 +163,12 @@ const ui = new GameUI({
     }
   },
   onPlayAgain() {
+    const track = sound.startNewGameMusic();
     scores = [];
     loadHole(0);
     gameState = 'playing';
     ui.showPlaying();
+    if (track) ui.showToast(`♪ ${track.title}`);
   },
   onResetBall() {
     if (gameState !== 'playing' || physics.sunk) return;

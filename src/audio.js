@@ -1,8 +1,17 @@
-// Procedural Web Audio sound engine for CokeGolf
+// Procedural Web Audio sound engine + background music player for CokeGolf
+const BGM_TRACKS = [
+  { title: 'Beyond The Zenith', src: '/audio/beyond_the_zenith.mp3' },
+  { title: 'Touching The Horizon', src: '/audio/touching_the_horizon.mp3' },
+];
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.bgmAudio = null;
+    this.lastTrackIdx = -1;
+    this.currentTrack = null;
+    this.bgmVolume = 0.28;
   }
 
   init() {
@@ -17,8 +26,38 @@ class SoundEngine {
     }
   }
 
+  // Pick a background score for each new game (random on first game, then alternates/varies cleanly)
+  startNewGameMusic() {
+    this.init();
+    let idx;
+    if (this.lastTrackIdx === -1) {
+      idx = Math.floor(Math.random() * BGM_TRACKS.length);
+    } else {
+      idx = (this.lastTrackIdx + 1) % BGM_TRACKS.length;
+    }
+    this.lastTrackIdx = idx;
+    const track = BGM_TRACKS[idx];
+    this.currentTrack = track;
+
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio.currentTime = 0;
+    }
+
+    this.bgmAudio = new Audio(track.src);
+    this.bgmAudio.loop = true;
+    this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
+    this.bgmAudio.play().catch(() => {
+      // Ignore autoplay promise rejection if user gesture hasn't unlocked audio yet
+    });
+    return track;
+  }
+
   toggleMute() {
     this.muted = !this.muted;
+    if (this.bgmAudio) {
+      this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
+    }
     return this.muted;
   }
 
