@@ -1,0 +1,636 @@
+import * as THREE from 'three';
+import { createMountainEnvironment } from './environment.js';
+import { BALL_RADIUS, createCourseHoles } from './holes.js';
+import { GolfPhysics } from './physics.js';
+import { ParticleSystem } from './particles.js';
+import { sound } from './audio.js';
+import { GameUI } from './ui.js';
+
+// ---------------- Renderer & Scene Setup ----------------
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xcde8fb, 0.0068);
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 320);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+container.appendChild(renderer.domElement);
+
+// ---------------- Bright Alpine Lighting & Soft Shadows ----------------
+const hemiLight = new THREE.HemisphereLight(0xdaf0ff, 0x5da866, 0.85);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
+sunLight.position.set(16, 26, 14);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 70;
+const d = 14;
+sunLight.shadow.camera.left = -d;
+sunLight.shadow.camera.right = d;
+sunLight.shadow.camera.top = d;
+sunLight.shadow.camera.bottom = -d;
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.radius = 3.2;
+scene.add(sunLight);
+
+// Subtle cool alpine rim fill light
+const rimLight = new THREE.DirectionalLight(0xa7d8ff, 0.45);
+rimLight.position.set(-18, 12, -16);
+scene.add(rimLight);
+
+// ---------------- World, Particles, Physics, Ball ----------------
+const environment = createMountainEnvironment(scene);
+const particles = new ParticleSystem(scene);
+const physics = new GolfPhysics();
+const holes = createCourseHoles();
+
+// Golf ball with crisp white finish and subtle Coke-red equator stripe for spin visibility!
+const ballGroup = new THREE.Group();
+const ballMesh = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(BALL_RADIUS, 2),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.05 })
+);
+ballMesh.castShadow = true;
+ballMesh.receiveShadow = true;
+ballGroup.add(ballMesh);
+
+const ballStripe = new THREE.Mesh(
+  new THREE.TorusGeometry(BALL_RADIUS * 0.99, 0.014, 6, 18),
+  new THREE.MeshStandardMaterial({ color: 0xe62635, roughness: 0.35 })
+);
+ballGroup.add(ballStripe);
+scene.add(ballGroup);
+
+// ---------------- 3D Aiming Direction Line & Power Ring ----------------
+const aimGroup = new THREE.Group();
+aimGroup.visible = false;
+scene.add(aimGroup);
+
+const AIM_DOTS = 14;
+const aimDots = [];
+const dotGeo = new THREE.SphereGeometry(0.055, 8, 6);
+for (let i = 0; i < AIM_DOTS; i++) {
+  const dot = new THREE.Mesh(
+    dotGeo,
+    new THREE.MeshBasicMaterial({ color: 0x2ec27e, transparent: true, opacity: 0.92 })
+  );
+  aimGroup.add(dot);
+  aimDots.push(dot);
+}
+
+const aimArrow = new THREE.Mesh(
+  new THREE.ConeGeometry(0.13, 0.34, 6),
+  new THREE.MeshBasicMaterial({ color: 0x2ec27e })
+);
+aimArrow.rotation.x = Math.PI / 2;
+aimGroup.add(aimArrow);
+
+const powerRing = new THREE.Mesh(
+  new THREE.RingGeometry(BALL_RADIUS + 0.09, BALL_RADIUS + 0.16, 24),
+  new THREE.MeshBasicMaterial({ color: 0x2ec27e, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+);
+powerRing.rotation.x = -Math.PI / 2;
+aimGroup.add(powerRing);
+
+// Rear slingshot pull-back handle behind the ball so drag-back feels tactile and immediate
+const pullLineGeo = new THREE.BoxGeometry(0.055, 0.02, 1);
+const pullLine = new THREE.Mesh(
+  pullLineGeo,
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 })
+);
+aimGroup.add(pullLine);
+
+const pullKnob = new THREE.Mesh(
+  new THREE.SphereGeometry(0.095, 10, 8),
+  new THREE.MeshBasicMaterial({ color: 0x2ec27e })
+);
+aimGroup.add(pullKnob);
+
+// ---------------- Game State ----------------
+let gameState = 'title'; // 'title' | 'playing' | 'holeComplete' | 'scorecard'
+let currentHoleIdx = 0;
+let activeHoleMesh = null;
+let strokes = 0;
+let scores = [];
+
+// Camera spherical orbit state around the ball
+let camYaw = 0;
+let camPitch = 0.28;
+let camDist = 6.8;
+const camTarget = new THREE.Vector3();
+const camDesiredPos = new THREE.Vector3();
+
+// Aiming drag state (smooth screen-space slingshot mapped to camera ground basis)
+let isAiming = false;
+let isOrbiting = false;
+let aimDir = { x: 0, z: -1 };
+let aimPower = 0;
+let dragStart = { x: 0, y: 0 };
+let lastPointer = { x: 0, y: 0 };
+
+const MAX_SHOT_SPEED = 11.6;
+const MIN_DRAG_PIXELS = 14;
+const MAX_DRAG_PIXELS = 210;
+const MIN_AIM_POWER = 0.04;
+
+// ---------------- UI Controller ----------------
+const ui = new GameUI({
+  onStart() {
+    sound.init();
+    scores = [];
+    loadHole(0);
+    gameState = 'playing';
+    ui.showPlaying();
+  },
+  onNextHole() {
+    if (currentHoleIdx + 1 < holes.length) {
+      loadHole(currentHoleIdx + 1);
+      gameState = 'playing';
+      ui.showPlaying();
+    } else {
+      gameState = 'scorecard';
+      ui.showScorecard(holes, scores);
+    }
+  },
+  onPlayAgain() {
+    scores = [];
+    loadHole(0);
+    gameState = 'playing';
+    ui.showPlaying();
+  },
+  onResetBall() {
+    if (gameState !== 'playing' || physics.sunk) return;
+    const h = holes[currentHoleIdx];
+    physics.placeAt(h, physics.lastSafe.x, physics.lastSafe.z);
+    ui.showToast('Ball reset to last lie');
+  },
+  onResetCam() {
+    alignCameraToCup();
+  },
+  onSelectHole(idx) {
+    if (idx >= 0 && idx < holes.length) {
+      loadHole(idx);
+      gameState = 'playing';
+      ui.showPlaying();
+    }
+  },
+  onToggleMute() {
+    return sound.toggleMute();
+  },
+});
+
+function alignCameraToCup(snapImmediate = false) {
+  const hole = holes[currentHoleIdx];
+  const preset = hole.cameraPreset;
+  if (preset && Math.hypot(physics.pos.x - hole.tee.x, physics.pos.z - hole.tee.z) < 0.6) {
+    camYaw = preset.yaw;
+    camPitch = preset.pitch;
+    camDist = preset.dist;
+  } else {
+    const dx = hole.cup.x - physics.pos.x;
+    const dz = hole.cup.z - physics.pos.z;
+    camYaw = Math.atan2(-dx, -dz);
+    camPitch = 0.34;
+    camDist = 7.4;
+  }
+  if (snapImmediate) {
+    const fwdX = -Math.sin(camYaw);
+    const fwdZ = -Math.cos(camYaw);
+    camTarget.set(physics.pos.x + fwdX * 1.8, physics.pos.y + 0.9, physics.pos.z + fwdZ * 1.8);
+    const horiz = Math.cos(camPitch) * camDist;
+    const vert = Math.sin(camPitch) * camDist;
+    camera.position.set(
+      physics.pos.x + Math.sin(camYaw) * horiz,
+      physics.pos.y + 0.65 + vert,
+      physics.pos.z + Math.cos(camYaw) * horiz
+    );
+    camera.lookAt(camTarget);
+  }
+}
+
+function loadHole(index) {
+  currentHoleIdx = index;
+  const hole = holes[index];
+
+  if (activeHoleMesh) {
+    scene.remove(activeHoleMesh.group);
+  }
+  activeHoleMesh = hole.buildMesh();
+  scene.add(activeHoleMesh.group);
+
+  strokes = 0;
+  physics.placeAt(hole, hole.tee.x, hole.tee.z);
+  ballGroup.visible = true;
+  ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
+  ballGroup.rotation.set(0, 0, 0);
+
+  isAiming = false;
+  aimGroup.visible = false;
+  ui.setPower(0, false);
+
+  alignCameraToCup(true);
+  ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
+}
+
+// Populate hole selector dropdown and load Hole 1 immediately so the 3D scene shines behind the title screen!
+ui.populateHoleSelect(holes);
+loadHole(0);
+
+// ---------------- Pointer & Keyboard Controls ----------------
+function cancelAim() {
+  isAiming = false;
+  aimPower = 0;
+  aimGroup.visible = false;
+  ui.setPower(0, false);
+  container.classList.remove('aiming');
+}
+
+function updateAimVisual() {
+  if (!isAiming || aimPower < MIN_AIM_POWER) {
+    aimGroup.visible = false;
+    ui.setPower(0, isAiming);
+    return;
+  }
+
+  aimGroup.visible = true;
+  ui.setPower(aimPower, true);
+
+  const hole = holes[currentHoleIdx];
+  const lineLen = 1.0 + aimPower * 4.6;
+
+  // Color ramp: mint green -> sunny gold -> Coke red
+  const color = new THREE.Color();
+  if (aimPower < 0.5) {
+    color.lerpColors(new THREE.Color(0x2ec27e), new THREE.Color(0xf5b726), aimPower * 2);
+  } else {
+    color.lerpColors(new THREE.Color(0xf5b726), new THREE.Color(0xe62635), (aimPower - 0.5) * 2);
+  }
+
+  for (let i = 0; i < AIM_DOTS; i++) {
+    const t = (i + 1) / (AIM_DOTS + 1);
+    const px = physics.pos.x + aimDir.x * lineLen * t;
+    const pz = physics.pos.z + aimDir.z * lineLen * t;
+    const surf = hole.surfaceAt(px, pz);
+    const py = (surf.type === 'water' || surf.type === 'oob' ? physics.pos.y - BALL_RADIUS : surf.height) + 0.08;
+    const dot = aimDots[i];
+    dot.position.set(px, py, pz);
+    const s = 1.15 - t * 0.45;
+    dot.scale.setScalar(s);
+    dot.material.color.copy(color);
+    dot.material.opacity = 0.95 - t * 0.35;
+  }
+
+  const tipX = physics.pos.x + aimDir.x * lineLen;
+  const tipZ = physics.pos.z + aimDir.z * lineLen;
+  const tipSurf = hole.surfaceAt(tipX, tipZ);
+  const tipY = (tipSurf.type === 'water' || tipSurf.type === 'oob' ? physics.pos.y - BALL_RADIUS : tipSurf.height) + 0.09;
+  aimArrow.position.set(tipX, tipY, tipZ);
+  aimArrow.rotation.set(0, Math.atan2(aimDir.x, aimDir.z), 0);
+  aimArrow.rotateX(Math.PI / 2);
+  aimArrow.material.color.copy(color);
+
+  const ballGroundY = physics.pos.y - BALL_RADIUS + 0.03;
+  powerRing.position.set(physics.pos.x, ballGroundY, physics.pos.z);
+  powerRing.scale.setScalar(1 + aimPower * 0.45);
+  powerRing.material.color.copy(color);
+
+  // Rear pull-back handle behind the ball
+  const pullLen = 0.35 + aimPower * 1.45;
+  const backX = physics.pos.x - aimDir.x * pullLen;
+  const backZ = physics.pos.z - aimDir.z * pullLen;
+  pullLine.position.set((physics.pos.x + backX) / 2, ballGroundY + 0.03, (physics.pos.z + backZ) / 2);
+  pullLine.scale.set(1, 1, pullLen);
+  pullLine.rotation.y = Math.atan2(aimDir.x, aimDir.z);
+  pullLine.material.color.copy(color);
+
+  pullKnob.position.set(backX, ballGroundY + 0.06, backZ);
+  pullKnob.material.color.copy(color);
+}
+
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (gameState !== 'playing') return;
+  sound.init();
+
+  // Right-click while aiming cancels the shot immediately; otherwise orbits camera
+  if (e.button === 2 || e.shiftKey) {
+    if (isAiming) {
+      cancelAim();
+      return;
+    }
+    isOrbiting = true;
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+    container.classList.add('orbiting');
+    return;
+  }
+
+  // Left-click anywhere on canvas when ball is at rest (or nearly stopped) starts smooth slingshot drag
+  const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
+  const canAim = (!physics.moving || ballSpeed < 0.14) && !physics.sunk;
+  if (e.button === 0 && canAim) {
+    physics.vel.x = 0;
+    physics.vel.z = 0;
+    physics.moving = false;
+    isAiming = true;
+    aimPower = 0;
+    dragStart.x = e.clientX;
+    dragStart.y = e.clientY;
+    container.classList.add('aiming');
+    updateAimVisual();
+  } else if (e.button === 0) {
+    // Allow orbiting while ball is rolling fast
+    isOrbiting = true;
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+    container.classList.add('orbiting');
+  }
+});
+
+function updateDragAimFromScreen(clientX, clientY) {
+  const pullDown = clientY - dragStart.y;
+  const pullRight = clientX - dragStart.x;
+  const pixelDist = Math.hypot(pullDown, pullRight);
+
+  if (pixelDist < MIN_DRAG_PIXELS) {
+    aimPower = 0;
+    updateAimVisual();
+    return;
+  }
+
+  // Map 2D screen drag cleanly onto the camera's ground-plane forward & right vectors
+  const fwdX = -Math.sin(camYaw);
+  const fwdZ = -Math.cos(camYaw);
+  const rightX = Math.cos(camYaw);
+  const rightZ = -Math.sin(camYaw);
+
+  // Dragging down shoots forward; dragging left shoots right (natural slingshot!)
+  const dirX = fwdX * pullDown - rightX * pullRight;
+  const dirZ = fwdZ * pullDown - rightZ * pullRight;
+  const len = Math.hypot(dirX, dirZ);
+
+  if (len > 1e-5) {
+    aimDir.x = dirX / len;
+    aimDir.z = dirZ / len;
+    aimPower = Math.min(1, (pixelDist - MIN_DRAG_PIXELS) / (MAX_DRAG_PIXELS - MIN_DRAG_PIXELS));
+  } else {
+    aimPower = 0;
+  }
+  updateAimVisual();
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (isAiming) {
+    updateDragAimFromScreen(e.clientX, e.clientY);
+  } else if (isOrbiting) {
+    const dx = e.clientX - lastPointer.x;
+    const dy = e.clientY - lastPointer.y;
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+    camYaw -= dx * 0.0075;
+    camPitch = Math.max(0.22, Math.min(1.18, camPitch + dy * 0.006));
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (isAiming && e.button === 0) {
+    const shotPower = aimPower;
+    const shotDirX = aimDir.x;
+    const shotDirZ = aimDir.z;
+    cancelAim();
+
+    if (shotPower >= MIN_AIM_POWER && !physics.moving && !physics.sunk && gameState === 'playing') {
+      // Gentle ease-in curve on low power for surgical short putts, full punch at 100%!
+      const curvedPower = Math.pow(shotPower, 1.15);
+      const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
+      physics.shoot(shotDirX, shotDirZ, speed);
+      strokes += 1;
+      sound.playPutt(shotPower);
+      ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
+    }
+  }
+  if (isOrbiting) {
+    isOrbiting = false;
+    container.classList.remove('orbiting');
+  }
+});
+
+window.addEventListener('pointercancel', () => {
+  cancelAim();
+  isOrbiting = false;
+  container.classList.remove('orbiting');
+});
+
+window.addEventListener('blur', () => {
+  cancelAim();
+  isOrbiting = false;
+  container.classList.remove('orbiting');
+});
+
+renderer.domElement.addEventListener(
+  'wheel',
+  (e) => {
+    if (gameState !== 'playing') return;
+    camDist = Math.max(4.2, Math.min(15.5, camDist + e.deltaY * 0.006));
+  },
+  { passive: true }
+);
+
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Escape' && isAiming) {
+    isAiming = false;
+    aimPower = 0;
+    aimGroup.visible = false;
+    ui.setPower(0, false);
+    container.classList.remove('aiming');
+  }
+  if (e.code === 'KeyR' && gameState === 'playing' && !physics.sunk) {
+    physics.placeAt(holes[currentHoleIdx], physics.lastSafe.x, physics.lastSafe.z);
+    ui.showToast('Ball reset to last lie');
+  }
+  if (e.code === 'KeyC' && gameState === 'playing') {
+    alignCameraToCup();
+  }
+  if (e.code === 'KeyM') {
+    const muted = sound.toggleMute();
+    document.getElementById('icon-sound-on').classList.toggle('hidden', muted);
+    document.getElementById('icon-sound-off').classList.toggle('hidden', !muted);
+  }
+  if ((e.code === 'Space' || e.code === 'Enter') && gameState === 'holeComplete') {
+    document.getElementById('btn-next-hole').click();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------------- Main Animation Loop ----------------
+const clock = new THREE.Clock();
+let elapsed = 0;
+const rollAxis = new THREE.Vector3();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  // Update environment clouds, active hole animations (stream, windmill, flags), and particles
+  environment.update(dt);
+  if (activeHoleMesh) activeHoleMesh.update(dt, elapsed);
+  particles.update(dt);
+
+  const hole = holes[currentHoleIdx];
+
+  // Keyboard camera orbit
+  if (gameState === 'playing') {
+    if (keys['KeyA'] || keys['ArrowLeft']) camYaw += 1.65 * dt;
+    if (keys['KeyD'] || keys['ArrowRight']) camYaw -= 1.65 * dt;
+    if (keys['KeyW'] || keys['ArrowUp']) camPitch = Math.min(1.18, camPitch + 1.1 * dt);
+    if (keys['KeyS'] || keys['ArrowDown']) camPitch = Math.max(0.22, camPitch - 1.1 * dt);
+
+    const prevX = physics.pos.x;
+    const prevZ = physics.pos.z;
+    const events = physics.step(hole, dt);
+
+    // Visual ball position + physical rolling rotation
+    ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
+    const moveX = physics.pos.x - prevX;
+    const moveZ = physics.pos.z - prevZ;
+    const moveDist = Math.hypot(moveX, moveZ);
+    if (moveDist > 1e-5) {
+      rollAxis.set(moveZ / moveDist, 0, -moveX / moveDist);
+      ballGroup.rotateOnWorldAxis(rollAxis, moveDist / BALL_RADIUS);
+    }
+
+    // Smoothly lift flagstick when ball gets near the cup
+    if (activeHoleMesh && activeHoleMesh.flagGroup) {
+      const distToCup = Math.hypot(physics.pos.x - hole.cup.x, physics.pos.z - hole.cup.z);
+      const cupY = hole.surfaceAt(hole.cup.x, hole.cup.z).height;
+      const desiredLift = distToCup < 1.85 ? 1.15 : 0;
+      activeHoleMesh.flagGroup.position.y +=
+        (cupY + desiredLift - activeHoleMesh.flagGroup.position.y) * Math.min(1, dt * 8);
+    }
+
+    // Handle physics events
+    if (events.bounced) {
+      sound.playBounce(events.bounceSpeed, events.bounceMat);
+    }
+
+    if (events.water || events.oob) {
+      if (events.water) {
+        sound.playSplash();
+        particles.burstSplash({ x: physics.pos.x, y: -0.22, z: physics.pos.z });
+      }
+      cancelAim();
+      ballGroup.visible = false;
+      gameState = 'scorecard';
+      const reason = events.water ? 'Water Hazard — Game Over!' : 'Ball Unrecoverable — Game Over!';
+      ui.showToast(reason);
+      setTimeout(() => {
+        if (gameState === 'scorecard') {
+          ui.showScorecard(holes, scores, {
+            endedEarly: true,
+            failedHoleIdx: currentHoleIdx,
+            reason: events.water ? 'Ball lost in water' : 'Ball unrecoverable',
+          });
+        }
+      }, 750);
+    }
+
+    if (events.sunk) {
+      sound.playCupDrop(strokes, hole.par);
+      particles.burstConfetti(physics.pos);
+      scores[currentHoleIdx] = strokes;
+      ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
+      gameState = 'holeComplete';
+      setTimeout(() => {
+        if (gameState === 'holeComplete') {
+          ui.showHoleComplete(hole, strokes, currentHoleIdx === holes.length - 1);
+        }
+      }, 950);
+    }
+
+    // Smooth scenic camera follow (looking slightly ahead of ball so snow-capped peaks & sky shine!)
+    const fwdX = -Math.sin(camYaw);
+    const fwdZ = -Math.cos(camYaw);
+    const desiredTarget = new THREE.Vector3(
+      physics.pos.x + fwdX * 1.8,
+      physics.pos.y + 0.9,
+      physics.pos.z + fwdZ * 1.8
+    );
+    camTarget.lerp(desiredTarget, Math.min(1, dt * 7.5));
+    const horiz = Math.cos(camPitch) * camDist;
+    const vert = Math.sin(camPitch) * camDist;
+    camDesiredPos.set(
+      physics.pos.x + Math.sin(camYaw) * horiz,
+      physics.pos.y + 0.65 + vert,
+      physics.pos.z + Math.cos(camYaw) * horiz
+    );
+    camera.position.lerp(camDesiredPos, Math.min(1, dt * 8.5));
+    camera.lookAt(camTarget);
+
+    // Smoothly fade any windmill tower(s) sitting between the camera and the ball!
+    if (activeHoleMesh) {
+      const fadeGroups = activeHoleMesh.windmillFades
+        ? activeHoleMesh.windmillFades
+        : hole.windmill && activeHoleMesh.fadeMeshes
+        ? [{ centerZ: hole.windmill.z - 1.22, fadeMeshes: activeHoleMesh.fadeMeshes }]
+        : [];
+      for (const fg of fadeGroups) {
+        const ballPastWm = physics.pos.z < fg.centerZ + 0.2;
+        const camInFront = camera.position.z > fg.centerZ - 0.6;
+        const targetOpacity = ballPastWm && camInFront ? 0.22 : 1.0;
+        for (const mat of fg.fadeMeshes) {
+          mat.opacity += (targetOpacity - mat.opacity) * Math.min(1, dt * 10);
+          const shouldBeTransparent = mat.opacity < 0.98;
+          if (mat.transparent !== shouldBeTransparent) {
+            mat.transparent = shouldBeTransparent;
+            mat.depthWrite = !shouldBeTransparent;
+            mat.needsUpdate = true;
+          }
+        }
+      }
+    }
+  } else if (gameState === 'title') {
+    // Cinematic slow alpine fly-around on title screen showing snow-capped peaks & sky
+    const a = elapsed * 0.2;
+    camera.position.set(Math.sin(a) * 14.5, 4.4 + Math.sin(elapsed * 0.5) * 0.4, Math.cos(a) * 14.5);
+    camera.lookAt(0, 2.2, -3.0);
+  } else {
+    // Gentle celebratory orbit around the cup during Hole Complete / Scorecard
+    const a = camYaw + dt * 0.35;
+    camYaw = a;
+    const cupY = hole.surfaceAt(hole.cup.x, hole.cup.z).height;
+    camTarget.lerp(new THREE.Vector3(hole.cup.x, cupY + 0.4, hole.cup.z), Math.min(1, dt * 5));
+    camera.position.set(
+      camTarget.x + Math.sin(camYaw) * 6.2,
+      camTarget.y + 3.4,
+      camTarget.z + Math.cos(camYaw) * 6.2
+    );
+    camera.lookAt(camTarget);
+    physics.step(hole, dt);
+    ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();

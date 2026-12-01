@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CokeGolf — Alpine 3D Mini Golf</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top HUD -->
+  <header id="hud" class="hud hidden">
+    <div class="hud-left">
+      <div class="brand-pill">
+        <span class="brand-dot"></span>
+        <span class="brand-name">COKEGOLF</span>
+      </div>
+      <div class="hole-pill">
+        <div class="hole-meta">
+          <span id="hud-hole-num" class="hole-num">HOLE 1 / 10</span>
+          <select id="hud-hole-select" class="hole-select" aria-label="Jump to hole"></select>
+        </div>
+        <div class="par-badge">
+          <span class="badge-label">PAR</span>
+          <span id="hud-par" class="badge-value">2</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <div class="strokes-pill">
+        <div class="stat-col">
+          <span class="badge-label">STROKES</span>
+          <span id="hud-strokes" class="stat-value">0</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-col">
+          <span class="badge-label">POINTS</span>
+          <span id="hud-total" class="stat-value">0</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-reset-ball" class="icon-btn" title="Reset Ball (R)" aria-label="Reset Ball">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+        </button>
+        <button id="btn-reset-cam" class="icon-btn" title="Center Camera (C)" aria-label="Center Camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          </svg>
+        </button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" aria-label="Toggle Sound">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification (Water hazard, OOB, etc.) -->
+  <div id="toast" class="toast hidden">Water Hazard! +1 Stroke</div>
+
+  <!-- Power Gauge & Controls Hint -->
+  <div id="bottom-hud" class="bottom-hud hidden">
+    <div id="power-panel" class="power-panel hidden">
+      <div class="power-header">
+        <span class="power-label">POWER</span>
+        <span id="power-percent" class="power-percent">0%</span>
+      </div>
+      <div class="power-track">
+        <div id="power-fill" class="power-fill"></div>
+      </div>
+    </div>
+    <div id="controls-hint" class="controls-hint">
+      <span><strong>Drag back</strong> from ball to aim &amp; shoot</span>
+      <span class="hint-sep">•</span>
+      <span><strong>Right-drag</strong> or <strong>A/D</strong> to orbit</span>
+      <span class="hint-sep">•</span>
+      <span><strong>Scroll</strong> to zoom</span>
+    </div>
+  </div>
+
+  <!-- Title Overlay -->
+  <div id="title-overlay" class="overlay title-overlay">
+    <div class="title-card">
+      <div class="title-crest">
+        <span class="crest-tag">15-HOLE ALPINE CHAMPIONSHIP</span>
+      </div>
+      <h1 class="title-logo">Coke<span>Golf</span></h1>
+      <p class="title-sub">Fifteen sunlit mountain holes escalating from breezy alpine meadows to extreme icy gauntlets and Devil's Summit.</p>
+      <div class="hole-preview-chips">
+        <div class="preview-chip"><span class="chip-num">1–5</span> Meadows, Creek, Windmill &amp; Slalom <em>Classic</em></div>
+        <div class="preview-chip"><span class="chip-num">6–12</span> Twin Bridges, Glacier, Sawmill &amp; Zigzag <em>Hard</em></div>
+        <div class="preview-chip"><span class="chip-num">13–15</span> Twin Cyclone, Iceberg &amp; Devil's Summit <em>Extreme</em></div>
+      </div>
+      <button id="btn-start" class="primary-btn">
+        <span>Tee Off</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+          <polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Hole Complete Overlay -->
+  <div id="hole-complete-overlay" class="overlay hole-complete-overlay hidden">
+    <div class="complete-card">
+      <div id="complete-badge" class="complete-badge">BIRDIE!</div>
+      <h2 id="complete-hole-title" class="complete-title">Hole 1 Complete</h2>
+      <div class="complete-stats">
+        <div class="complete-stat">
+          <span class="c-label">STROKES</span>
+          <span id="complete-strokes" class="c-val">2</span>
+        </div>
+        <div class="complete-stat">
+          <span class="c-label">PAR</span>
+          <span id="complete-par" class="c-val">2</span>
+        </div>
+        <div class="complete-stat">
+          <span class="c-label">POINTS</span>
+          <span id="complete-diff" class="c-val">+200</span>
+        </div>
+      </div>
+      <button id="btn-next-hole" class="primary-btn">
+        <span id="btn-next-label">Next Hole</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+          <polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Final Scorecard Modal -->
+  <div id="scorecard-overlay" class="overlay scorecard-overlay hidden">
+    <div class="scorecard-card">
+      <div class="scorecard-header">
+        <div class="scorecard-brand">COKEGOLF ALPINE CLUB</div>
+        <h2 class="scorecard-title">Official Scorecard</h2>
+        <div id="scorecard-rank" class="scorecard-rank">Mountain Pro</div>
+      </div>
+
+      <div class="scorecard-table-wrap">
+        <table class="scorecard-table">
+          <thead>
+            <tr>
+              <th>Hole</th>
+              <th>Course</th>
+              <th>Par</th>
+              <th>Strokes</th>
+              <th>Points</th>
+            </tr>
+          </thead>
+          <tbody id="scorecard-body"></tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="2"><strong>TOTAL</strong></td>
+              <td id="sc-total-par"><strong>31</strong></td>
+              <td id="sc-total-strokes"><strong>31</strong></td>
+              <td id="sc-total-diff"><span class="diff-pill even">0 pts</span></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="scorecard-footer">
+        <button id="btn-play-again" class="primary-btn">
+          <span>Play Again</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
