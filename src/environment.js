@@ -200,58 +200,111 @@ function createFlowerPatch(seed) {
   return group;
 }
 
+// Draw authentic Spencerian-style Coca-Cola script with classic top & bottom C-flourishes
+function drawCocaColaWordmark(ctx, cx, cy, fontSize, text = 'Coca-Cola') {
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.font = `${fontSize}px "Satisfy", Georgia, cursive`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy);
+
+  if (text === 'Coca-Cola') {
+    const w = ctx.measureText(text).width;
+    const leftX = cx - w * 0.45;
+    const midX = cx + w * 0.04;
+    const rightX = cx + w * 0.46;
+
+    // Top Spencerian swash sweeping from the first 'C' over 'oca'
+    ctx.lineWidth = Math.max(3, fontSize * 0.045);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leftX + w * 0.06, cy - fontSize * 0.34);
+    ctx.bezierCurveTo(
+      leftX + w * 0.16,
+      cy - fontSize * 0.56,
+      midX - w * 0.12,
+      cy - fontSize * 0.52,
+      midX - w * 0.02,
+      cy - fontSize * 0.32
+    );
+    ctx.stroke();
+
+    // Bottom Spencerian tail sweeping from the second 'C' under 'ola'
+    ctx.beginPath();
+    ctx.moveTo(midX + w * 0.03, cy + fontSize * 0.28);
+    ctx.bezierCurveTo(
+      midX + w * 0.14,
+      cy + fontSize * 0.44,
+      rightX - w * 0.08,
+      cy + fontSize * 0.42,
+      rightX + w * 0.02,
+      cy + fontSize * 0.24
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // Procedural high-DPI Coca-Cola Arena banner texture
 function createCokeBannerTexture(headline = 'Coca-Cola', subtitle = 'ALPINE ARENA') {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 320;
   const ctx = canvas.getContext('2d');
-
-  // Iconic Coca-Cola Red gradient
-  const grad = ctx.createLinearGradient(0, 0, 1024, 320);
-  grad.addColorStop(0, '#e30613');
-  grad.addColorStop(0.5, '#f40009');
-  grad.addColorStop(1, '#c4000a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 320);
-
-  // Subtle white inner border
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(14, 14, 996, 292);
-
-  // Classic white dynamic ribbon wave
-  ctx.beginPath();
-  ctx.moveTo(0, 245);
-  ctx.bezierCurveTo(260, 195, 420, 295, 720, 235);
-  ctx.bezierCurveTo(860, 205, 950, 225, 1024, 210);
-  ctx.lineTo(1024, 245);
-  ctx.bezierCurveTo(930, 260, 840, 235, 700, 265);
-  ctx.bezierCurveTo(410, 320, 250, 225, 0, 272);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  ctx.fill();
-
-  // Stylized script wordmark
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'italic bold 132px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
-  ctx.fillText(headline, 512, 128);
-
-  // Crisp subtitle badge
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText(subtitle, 512, 278);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+
+  const paint = () => {
+    // Iconic Coca-Cola Red gradient
+    const grad = ctx.createLinearGradient(0, 0, 1024, 320);
+    grad.addColorStop(0, '#e30613');
+    grad.addColorStop(0.5, '#f40009');
+    grad.addColorStop(1, '#c4000a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1024, 320);
+
+    // Subtle white inner border
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(14, 14, 996, 292);
+
+    // Classic white dynamic ribbon wave
+    ctx.beginPath();
+    ctx.moveTo(0, 245);
+    ctx.bezierCurveTo(260, 195, 420, 295, 720, 235);
+    ctx.bezierCurveTo(860, 205, 950, 225, 1024, 210);
+    ctx.lineTo(1024, 245);
+    ctx.bezierCurveTo(930, 260, 840, 235, 700, 265);
+    ctx.bezierCurveTo(410, 320, 250, 225, 0, 272);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.fill();
+
+    // Script wordmark with shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
+    drawCocaColaWordmark(ctx, 512, 132, 134, headline);
+    ctx.restore();
+
+    // Crisp subtitle badge
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(subtitle, 512, 278);
+
+    tex.needsUpdate = true;
+  };
+
+  paint();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(paint);
+  }
   return tex;
 }
 
@@ -261,36 +314,38 @@ function createCokeCanTexture() {
   canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#f40009';
-  ctx.fillRect(0, 0, 1024, 512);
-
-  // Silver top & bottom rim bands
-  ctx.fillStyle = '#e5e7eb';
-  ctx.fillRect(0, 0, 1024, 24);
-  ctx.fillRect(0, 488, 1024, 24);
-
-  // White dynamic wave
-  ctx.beginPath();
-  ctx.moveTo(0, 355);
-  ctx.bezierCurveTo(280, 280, 520, 420, 1024, 330);
-  ctx.lineTo(1024, 366);
-  ctx.bezierCurveTo(520, 456, 280, 316, 0, 388);
-  ctx.closePath();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-
-  // Repeat wordmark twice around cylinder with clean spacing so there is zero seam overlap
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'italic bold 78px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Coca-Cola', 256, 232);
-  ctx.fillText('Coca-Cola', 768, 232);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+
+  const paint = () => {
+    ctx.fillStyle = '#f40009';
+    ctx.fillRect(0, 0, 1024, 512);
+
+    // Silver top & bottom rim bands
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(0, 0, 1024, 24);
+    ctx.fillRect(0, 488, 1024, 24);
+
+    // White dynamic wave
+    ctx.beginPath();
+    ctx.moveTo(0, 355);
+    ctx.bezierCurveTo(280, 280, 520, 420, 1024, 330);
+    ctx.lineTo(1024, 366);
+    ctx.bezierCurveTo(520, 456, 280, 316, 0, 388);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    drawCocaColaWordmark(ctx, 256, 232, 86, 'Coca-Cola');
+    drawCocaColaWordmark(ctx, 768, 232, 86, 'Coca-Cola');
+    tex.needsUpdate = true;
+  };
+
+  paint();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(paint);
+  }
   return tex;
 }
 
