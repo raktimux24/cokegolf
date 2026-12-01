@@ -108,6 +108,22 @@ export class GameUI {
 
   updateHUD(holeIdx, totalHoles, hole, strokes, completedScores, holes) {
     this.el.holeNum.textContent = `HOLE ${holeIdx + 1} / ${totalHoles}`;
+    Array.from(this.el.holeSelect.options).forEach((opt, i) => {
+      const h = holes[i];
+      if (!h) return;
+      const done = typeof completedScores[i] === 'number';
+      opt.disabled = done;
+      if (done) {
+        const label = `${h.id}. ${h.name}`;
+        opt.textContent = `✓ ${Array.from(label).map((ch) => `${ch}\u0336`).join('')}`;
+        opt.style.textDecoration = 'line-through';
+        opt.style.color = '#8a97a6';
+      } else {
+        opt.textContent = `${h.id}. ${h.name}`;
+        opt.style.textDecoration = '';
+        opt.style.color = '';
+      }
+    });
     this.el.holeSelect.value = String(holeIdx);
     this.el.par.textContent = String(hole.par);
     this.el.strokes.textContent = String(strokes);

@@ -142,6 +142,16 @@ const MIN_DRAG_PIXELS = 14;
 const MAX_DRAG_PIXELS = 210;
 const MIN_AIM_POWER = 0.04;
 
+function findNextUnplayedHole(fromIdx) {
+  for (let i = fromIdx + 1; i < holes.length; i++) {
+    if (typeof scores[i] !== 'number') return i;
+  }
+  for (let i = 0; i < fromIdx; i++) {
+    if (typeof scores[i] !== 'number') return i;
+  }
+  return -1;
+}
+
 // ---------------- UI Controller ----------------
 const ui = new GameUI({
   onStart() {
@@ -153,8 +163,9 @@ const ui = new GameUI({
     if (track) ui.showToast(`♪ ${track.title}`);
   },
   onNextHole() {
-    if (currentHoleIdx + 1 < holes.length) {
-      loadHole(currentHoleIdx + 1);
+    const nextIdx = findNextUnplayedHole(currentHoleIdx);
+    if (nextIdx !== -1) {
+      loadHole(nextIdx);
       gameState = 'playing';
       ui.showPlaying();
     } else {
@@ -181,6 +192,11 @@ const ui = new GameUI({
   },
   onSelectHole(idx) {
     if (idx >= 0 && idx < holes.length) {
+      if (typeof scores[idx] === 'number') {
+        ui.el.holeSelect.value = String(currentHoleIdx);
+        ui.showToast('Hole already completed!');
+        return;
+      }
       loadHole(idx);
       gameState = 'playing';
       ui.showPlaying();
@@ -566,7 +582,7 @@ function animate() {
       gameState = 'holeComplete';
       setTimeout(() => {
         if (gameState === 'holeComplete') {
-          ui.showHoleComplete(hole, strokes, currentHoleIdx === holes.length - 1);
+          ui.showHoleComplete(hole, strokes, findNextUnplayedHole(currentHoleIdx) === -1);
         }
       }, 950);
     }
