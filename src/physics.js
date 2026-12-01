@@ -130,28 +130,45 @@ export class GolfPhysics {
       this.pos.x += this.vel.x * subDt;
       this.pos.z += this.vel.z * subDt;
 
-      // Wall segment collisions
-      for (const w of hole.walls) {
-        const cp = closestPointOnSegment(this.pos.x, this.pos.z, w.x1, w.z1, w.x2, w.z2);
-        const dx = this.pos.x - cp.x;
-        const dz = this.pos.z - cp.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < BALL_RADIUS && dist > 1e-6) {
-          const nx = dx / dist;
-          const nz = dz / dist;
-          // Push out of wall
-          this.pos.x = cp.x + nx * BALL_RADIUS;
-          this.pos.z = cp.z + nz * BALL_RADIUS;
+      // Wall segment collisions (2 relaxation passes so corners never wedge, double-glitch, or tunnel)
+      for (let pass = 0; pass < 2; pass++) {
+        for (const w of hole.walls) {
+          const cp = closestPointOnSegment(this.pos.x, this.pos.z, w.x1, w.z1, w.x2, w.z2);
+          const dx = this.pos.x - cp.x;
+          const dz = this.pos.z - cp.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < BALL_RADIUS) {
+            let nx, nz;
+            if (dist > 1e-6) {
+              nx = dx / dist;
+              nz = dz / dist;
+            } else {
+              // Exact overlap fallback: use segment perpendicular normal
+              const wx = w.x2 - w.x1;
+              const wz = w.z2 - w.z1;
+              const wLen = Math.hypot(wx, wz) || 1;
+              nx = -wz / wLen;
+              nz = wx / wLen;
+              if (this.vel.x * nx + this.vel.z * nz > 0) {
+                nx = -nx;
+                nz = -nz;
+              }
+            }
 
-          const vn = this.vel.x * nx + this.vel.z * nz;
-          if (vn < 0) {
-            const impact = -vn;
-            this.vel.x -= (1 + w.restitution) * vn * nx;
-            this.vel.z -= (1 + w.restitution) * vn * nz;
-            if (impact > 0.35 && impact > events.bounceSpeed) {
-              events.bounced = true;
-              events.bounceSpeed = impact;
-              events.bounceMat = w.material || 'wood';
+            // Push out of wall
+            this.pos.x = cp.x + nx * BALL_RADIUS;
+            this.pos.z = cp.z + nz * BALL_RADIUS;
+
+            const vn = this.vel.x * nx + this.vel.z * nz;
+            if (vn < 0) {
+              const impact = -vn;
+              this.vel.x -= (1 + w.restitution) * vn * nx;
+              this.vel.z -= (1 + w.restitution) * vn * nz;
+              if (impact > 0.35 && impact > events.bounceSpeed) {
+                events.bounced = true;
+                events.bounceSpeed = impact;
+                events.bounceMat = w.material || 'wood';
+              }
             }
           }
         }
