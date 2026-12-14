@@ -1,0 +1,217 @@
+import * as THREE from 'three';
+import { BALL_RADIUS } from './holes.js';
+
+const SAMPLE_INTERVAL_MS = 75;
+const MAX_SAMPLES = 430;
+
+export class GhostRecorder {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.startedAt = null;
+    this.lastSampleAt = -Infinity;
+    this.frames = [];
+  }
+
+  begin(pos) {
+    if (this.startedAt !== null) return;
+    this.startedAt = performance.now();
+    this.lastSampleAt = 0;
+    this.frames = [[0, round3(pos.x), round3(pos.y), round3(pos.z)]];
+  }
+
+  sample(pos, force = false) {
+    if (this.startedAt === null || this.frames.length >= MAX_SAMPLES) return;
+    const elapsed = Math.max(0, Math.round(performance.now() - this.startedAt));
+    if (!force && elapsed - this.lastSampleAt < SAMPLE_INTERVAL_MS) return;
+    this.lastSampleAt = elapsed;
+    this.frames.push([elapsed, round3(pos.x), round3(pos.y), round3(pos.z)]);
+  }
+
+  finish(pos) {
+    this.sample(pos, true);
+    return this.frames;
+  }
+}
+
+function round3(n) {
+  return Math.round(n * 1000) / 1000;
+}
+
+function makeNameplateTexture(text, bgColor, textColor = '#1a2433') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, 320, 72);
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.roundRect(10, 10, 300, 52, 26);
+  ctx.fill();
+
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.stroke();
+
+  ctx.fillStyle = textColor;
+  ctx.font = '800 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 160, 37);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createGhostActor(colorHex, badgeBg, badgeTextColor) {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.62,
+    roughness: 0.25,
+    depthWrite: false,
+  });
+  const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(BALL_RADIUS * 0.98, 2), mat);
+  group.add(sphere);
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(BALL_RADIUS + 0.04, BALL_RADIUS + 0.09, 20), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = -BALL_RADIUS + 0.025;
+  group.add(ring);
+
+  const spriteMat = new THREE.SpriteMaterial({
+    map: makeNameplateTexture('Ghost', badgeBg, badgeTextColor),
+    transparent: true,
+    depthTest: false,
+  });
+  const label = new THREE.Sprite(spriteMat);
+  label.position.set(0, 0.36, 0);
+  label.scale.set(1.15, 0.26, 1);
+  group.add(label);
+
+  return { group, mat, ringMat, spriteMat, label, badgeBg, badgeTextColor, keyframes: null, finished: false };
+}
+
+function sampleKeyframes(keyframes, elapsedMs) {
+  if (!keyframes || keyframes.length === 0) return null;
+  if (elapsedMs <= keyframes[0][0]) {
+    const [, x, y, z] = keyframes[0];
+    return { x, y, z, done: false };
+  }
+  const last = keyframes[keyframes.length - 1];
+  if (elapsedMs >= last[0]) {
+    return { x: last[1], y: last[2], z: last[3], done: true };
+  }
+
+  // Binary search bounding segment
+  let lo = 0;
+  let hi = keyframes.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (keyframes[mid][0] <= elapsedMs) lo = mid;
+    else hi = mid;
+  }
+  const a = keyframes[lo];
+  const b = keyframes[hi];
+  const span = Math.max(1, b[0] - a[0]);
+  const t = (elapsedMs - a[0]) / span;
+  return {
+    x: a[1] + (b[1] - a[1]) * t,
+    y: a[2] + (b[2] - a[2]) * t,
+    z: a[3] + (b[3] - a[3]) * t,
+    done: false,
+  };
+}
+
+export class GhostPlayer {
+  constructor(scene) {
+    this.scene = scene;
+    // Gold ghost = #1 World Record or Friend Challenge
+    this.primary = createGhostActor(0xffd166, '#ffd166', '#1a2433');
+    this.primary.label.position.set(0, 0.5, 0);
+    // Cyan ghost = Your Personal Best
+    this.pb = createGhostActor(0x38bdf8, '#38bdf8', '#082f49');
+    this.pb.label.position.set(0, 0.28, 0);
+    scene.add(this.primary.group);
+    scene.add(this.pb.group);
+    this.playbackStart = null;
+  }
+
+  clear() {
+    this.playbackStart = null;
+    this.primary.keyframes = null;
+    this.primary.group.visible = false;
+    this.pb.keyframes = null;
+    this.pb.group.visible = false;
+  }
+
+  configure(primaryGhost, pbGhost, primaryLabel = null) {
+    this.playbackStart = null;
+
+    const applyActor = (actor, ghost, labelText) => {
+      if (!ghost || !Array.isArray(ghost.keyframes) || ghost.keyframes.length < 2) {
+        actor.keyframes = null;
+        actor.group.visible = false;
+        return;
+      }
+      actor.keyframes = ghost.keyframes;
+      actor.finished = false;
+      actor.mat.opacity = 0.42;
+      actor.ringMat.opacity = 0.5;
+      actor.spriteMat.map.dispose();
+      actor.spriteMat.map = makeNameplateTexture(labelText, actor.badgeBg, actor.badgeTextColor);
+      actor.spriteMat.needsUpdate = true;
+
+      const [, x, y, z] = ghost.keyframes[0];
+      actor.group.position.set(x, y, z);
+      actor.group.visible = true;
+    };
+
+    const pLabel = primaryLabel || (primaryGhost ? `#1 ${primaryGhost.nickname}` : '');
+    applyActor(this.primary, primaryGhost, pLabel);
+    applyActor(this.pb, pbGhost, pbGhost ? `PB (${pbGhost.strokes})` : 'PB');
+  }
+
+  startPlayback() {
+    if (this.playbackStart === null) {
+      this.playbackStart = performance.now();
+    }
+  }
+
+  update() {
+    const elapsedMs = this.playbackStart === null ? 0 : performance.now() - this.playbackStart;
+
+    for (const actor of [this.primary, this.pb]) {
+      if (!actor.keyframes || !actor.group.visible) continue;
+      const sample = sampleKeyframes(actor.keyframes, elapsedMs);
+      if (!sample) continue;
+      actor.group.position.set(sample.x, sample.y, sample.z);
+      if (this.playbackStart === null) {
+        actor.mat.opacity = 0.36;
+        actor.ringMat.opacity = 0.45;
+      } else if (sample.done) {
+        actor.mat.opacity = 0.25;
+        actor.ringMat.opacity = 0.25;
+      } else {
+        actor.mat.opacity = 0.65;
+        actor.ringMat.opacity = 0.78;
+      }
+    }
+  }
+}

@@ -1,0 +1,447 @@
+import {
+  HOLE_BY_ID,
+  calculateHolePoints,
+  getDailySprintHoleIds,
+  getSecondsUntilNextUtcMidnight,
+  getUtcDateString,
+} from './shared/course-data.js';
+
+const MAX_GHOST_KEYFRAMES = 450;
+const RATE_LIMIT_WINDOW_SEC = 3600;
+const RATE_LIMIT_MAX_RUNS = 35;
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function sanitizeNickname(raw) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim().replace(/\s+/g, ' ');
+  if (clean.length < 3 || clean.length > 12) return null;
+  if (!/^[A-Za-z0-9 _-]+$/.test(clean)) return null;
+  return clean;
+}
+
+function validateKeyframes(raw) {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_GHOST_KEYFRAMES) {
+    return null;
+  }
+  let prevT = -1;
+  const clean = [];
+  for (const pt of raw) {
+    if (!Array.isArray(pt) || pt.length !== 4) return null;
+    const [t, x, y, z] = pt;
+    if (
+      !Number.isFinite(t) ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(z)
+    ) {
+      return null;
+    }
+    if (t < prevT || t < 0 || t > 600000) return null;
+    if (Math.abs(x) > 15 || Math.abs(z) > 15 || y < -2 || y > 6) return null;
+    prevT = t;
+    clean.push([Math.round(t), Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000, Math.round(z * 1000) / 1000]);
+  }
+  return clean;
+}
+
+async function hashIp(ip) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip || 'unknown'));
+  return Array.from(new Uint8Array(buf))
+    .slice(0, 12)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function checkRateLimit(db, ip) {
+  const ipHash = await hashIp(ip);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const row = await db
+    .prepare('SELECT window_start, count FROM rate_limits WHERE ip_hash = ?')
+    .bind(ipHash)
+    .first();
+
+  if (!row || nowSec - row.window_start >= RATE_LIMIT_WINDOW_SEC) {
+    await db
+      .prepare(
+        'INSERT INTO rate_limits (ip_hash, window_start, count) VALUES (?, ?, 1) ON CONFLICT(ip_hash) DO UPDATE SET window_start = excluded.window_start, count = 1'
+      )
+      .bind(ipHash, nowSec)
+      .run();
+    return true;
+  }
+
+  if (row.count >= RATE_LIMIT_MAX_RUNS) {
+    return false;
+  }
+
+  await db
+    .prepare('UPDATE rate_limits SET count = count + 1 WHERE ip_hash = ?')
+    .bind(ipHash)
+    .run();
+  return true;
+}
+
+async function handleGetDaily(env) {
+  const today = getUtcDateString();
+  const holeIds = getDailySprintHoleIds(today);
+  const holes = holeIds.map((id) => HOLE_BY_ID.get(id));
+  const resetsInSeconds = getSecondsUntilNextUtcMidnight();
+
+  const leader = await env.DB.prepare(
+    `SELECT id, nickname, holes_completed, total_strokes, total_points
+     FROM runs
+     WHERE mode = 'daily' AND daily_date = ?
+     ORDER BY total_points DESC, holes_completed DESC, total_strokes ASC, created_at ASC
+     LIMIT 1`
+  )
+    .bind(today)
+    .first();
+
+  return jsonResponse({
+    date: today,
+    holeIds,
+    holes,
+    resetsInSeconds,
+    topRun: leader || null,
+  });
+}
+
+async function handleGetLeaderboard(env, url) {
+  const mode = url.searchParams.get('mode') === 'daily' ? 'daily' : 'championship';
+  const date = mode === 'daily' ? url.searchParams.get('date') || getUtcDateString() : '';
+
+  const { results } = await env.DB.prepare(
+    `SELECT id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, created_at
+     FROM runs
+     WHERE mode = ? AND daily_date = ?
+     ORDER BY total_points DESC, holes_completed DESC, total_strokes ASC, created_at ASC
+     LIMIT 25`
+  )
+    .bind(mode, date)
+    .all();
+
+  return jsonResponse({ mode, date, entries: results || [] });
+}
+
+async function handleGetGhosts(env, url) {
+  const mode = url.searchParams.get('mode') === 'daily' ? 'daily' : 'championship';
+  const date = mode === 'daily' ? url.searchParams.get('date') || getUtcDateString() : '';
+  const holeId = Number(url.searchParams.get('holeId'));
+  const challengeId = url.searchParams.get('challengeId') || '';
+
+  if (!HOLE_BY_ID.has(holeId)) {
+    return jsonResponse({ error: 'Invalid holeId' }, 400);
+  }
+
+  const bestRow = await env.DB.prepare(
+    `SELECT run_id, nickname, strokes, points, duration_ms, keyframes_json
+     FROM hole_ghosts
+     WHERE mode = ? AND daily_date = ? AND hole_id = ?
+     ORDER BY points DESC, strokes ASC, duration_ms ASC
+     LIMIT 1`
+  )
+    .bind(mode, date, holeId)
+    .first();
+
+  let challengeRow = null;
+  if (challengeId && /^[A-Za-z0-9_-]{6,20}$/.test(challengeId)) {
+    challengeRow = await env.DB.prepare(
+      `SELECT run_id, nickname, strokes, points, duration_ms, keyframes_json
+       FROM hole_ghosts
+       WHERE run_id = ? AND hole_id = ?
+       LIMIT 1`
+    )
+      .bind(challengeId, holeId)
+      .first();
+  }
+
+  const formatGhost = (row) => {
+    if (!row) return null;
+    try {
+      return {
+        runId: row.run_id,
+        nickname: row.nickname,
+        strokes: row.strokes,
+        points: row.points,
+        durationMs: row.duration_ms,
+        keyframes: JSON.parse(row.keyframes_json),
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  return jsonResponse({
+    holeId,
+    worldBest: formatGhost(bestRow),
+    challenge: formatGhost(challengeRow),
+  });
+}
+
+async function handleGetChallenge(env, runId) {
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(runId)) {
+    return jsonResponse({ error: 'Invalid challenge ID' }, 400);
+  }
+
+  const run = await env.DB.prepare(
+    `SELECT id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, holes_json, created_at
+     FROM runs WHERE id = ? LIMIT 1`
+  )
+    .bind(runId)
+    .first();
+
+  if (!run) {
+    return jsonResponse({ error: 'Challenge not found' }, 404);
+  }
+
+  return jsonResponse({
+    id: run.id,
+    nickname: run.nickname,
+    mode: run.mode,
+    dailyDate: run.daily_date,
+    holesCompleted: run.holes_completed,
+    totalStrokes: run.total_strokes,
+    totalPoints: run.total_points,
+    endedReason: run.ended_reason,
+    holes: JSON.parse(run.holes_json),
+    createdAt: run.created_at,
+  });
+}
+
+async function handlePostRun(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const nickname = sanitizeNickname(body?.nickname);
+  if (!nickname) {
+    return jsonResponse({ error: 'Nickname must be 3-12 alphanumeric characters' }, 400);
+  }
+
+  const mode = body?.mode === 'daily' ? 'daily' : body?.mode === 'championship' ? 'championship' : null;
+  if (!mode) {
+    return jsonResponse({ error: 'Invalid game mode' }, 400);
+  }
+
+  const endedReason = ['completed', 'water', 'oob'].includes(body?.endedReason)
+    ? body.endedReason
+    : null;
+  if (!endedReason) {
+    return jsonResponse({ error: 'Invalid endedReason' }, 400);
+  }
+
+  const today = getUtcDateString();
+  let dailyDate = '';
+  let allowedDailyIds = null;
+  if (mode === 'daily') {
+    const yesterday = getUtcDateString(new Date(Date.now() - 5 * 60 * 1000));
+    const reqDate = typeof body?.dailyDate === 'string' ? body.dailyDate : today;
+    if (reqDate !== today && reqDate !== yesterday) {
+      return jsonResponse({ error: 'Daily challenge date expired' }, 400);
+    }
+    dailyDate = reqDate;
+    allowedDailyIds = getDailySprintHoleIds(dailyDate);
+  }
+
+  const holeResults = Array.isArray(body?.holeResults) ? body.holeResults : null;
+  if (!holeResults) {
+    return jsonResponse({ error: 'holeResults must be an array' }, 400);
+  }
+  if (holeResults.length === 0 && endedReason === 'completed') {
+    return jsonResponse({ error: 'Cannot complete run with zero holes' }, 400);
+  }
+  const maxHoles = mode === 'daily' ? 3 : 15;
+  if (holeResults.length > maxHoles) {
+    return jsonResponse({ error: 'Too many holes submitted' }, 400);
+  }
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  const allowed = await checkRateLimit(env.DB, ip);
+  if (!allowed) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+
+  // Server-side validation & authoritative score recomputation
+  const seenHoles = new Set();
+  const verifiedHoles = [];
+  const verifiedGhosts = [];
+  let totalStrokes = 0;
+  let totalPoints = 0;
+
+  for (let i = 0; i < holeResults.length; i++) {
+    const item = holeResults[i];
+    const holeId = Number(item?.holeId);
+    const strokes = Number(item?.strokes);
+    const def = HOLE_BY_ID.get(holeId);
+    if (!def || seenHoles.has(holeId)) {
+      return jsonResponse({ error: 'Invalid or duplicate holeId' }, 400);
+    }
+    if (mode === 'daily' && holeId !== allowedDailyIds[i]) {
+      return jsonResponse({ error: 'Hole order does not match Daily Sprint' }, 400);
+    }
+    if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) {
+      return jsonResponse({ error: 'Invalid stroke count' }, 400);
+    }
+
+    seenHoles.add(holeId);
+    const points = calculateHolePoints(strokes, def.par);
+    totalStrokes += strokes;
+    totalPoints += points;
+    verifiedHoles.push({ holeId, par: def.par, strokes, points });
+
+    const cleanFrames = validateKeyframes(item?.keyframes);
+    if (cleanFrames) {
+      verifiedGhosts.push({
+        holeId,
+        strokes,
+        points,
+        durationMs: cleanFrames[cleanFrames.length - 1][0],
+        keyframesJson: JSON.stringify(cleanFrames),
+      });
+    }
+  }
+
+  if (endedReason === 'completed' && verifiedHoles.length !== maxHoles) {
+    return jsonResponse({ error: 'Incomplete hole count for completed run' }, 400);
+  }
+
+  const runId = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  const nowIso = new Date().toISOString();
+
+  const statements = [
+    env.DB.prepare(
+      `INSERT INTO runs (id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, holes_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      runId,
+      nickname,
+      mode,
+      dailyDate,
+      verifiedHoles.length,
+      totalStrokes,
+      totalPoints,
+      endedReason,
+      JSON.stringify(verifiedHoles),
+      nowIso
+    ),
+  ];
+
+  for (const g of verifiedGhosts) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        runId,
+        mode,
+        dailyDate,
+        g.holeId,
+        nickname,
+        g.strokes,
+        g.points,
+        g.durationMs,
+        g.keyframesJson,
+        nowIso
+      )
+    );
+  }
+
+  await env.DB.batch(statements);
+
+  // Compute player's current rank in that mode
+  const rankRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS better_count
+     FROM runs
+     WHERE mode = ? AND daily_date = ?
+       AND (
+         total_points > ?
+         OR (total_points = ? AND holes_completed > ?)
+         OR (total_points = ? AND holes_completed = ? AND total_strokes < ?)
+       )`
+  )
+    .bind(
+      mode,
+      dailyDate,
+      totalPoints,
+      totalPoints,
+      verifiedHoles.length,
+      totalPoints,
+      verifiedHoles.length,
+      totalStrokes
+    )
+    .first();
+
+  const rank = (rankRow?.better_count || 0) + 1;
+
+  console.log(
+    JSON.stringify({
+      event: 'run_submitted',
+      runId,
+      mode,
+      dailyDate,
+      holesCompleted: verifiedHoles.length,
+      totalPoints,
+      rank,
+    })
+  );
+
+  return jsonResponse({
+    ok: true,
+    runId,
+    nickname,
+    mode,
+    dailyDate,
+    holesCompleted: verifiedHoles.length,
+    totalStrokes,
+    totalPoints,
+    rank,
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        if (request.method === 'GET' && url.pathname === '/api/daily') {
+          return await handleGetDaily(env);
+        }
+        if (request.method === 'GET' && url.pathname === '/api/leaderboard') {
+          return await handleGetLeaderboard(env, url);
+        }
+        if (request.method === 'GET' && url.pathname === '/api/ghosts') {
+          return await handleGetGhosts(env, url);
+        }
+        if (request.method === 'GET' && url.pathname.startsWith('/api/challenge/')) {
+          const runId = url.pathname.slice('/api/challenge/'.length);
+          return await handleGetChallenge(env, runId);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/runs') {
+          return await handlePostRun(request, env);
+        }
+        return jsonResponse({ error: 'Not found' }, 404);
+      } catch (err) {
+        console.error(JSON.stringify({ event: 'api_error', path: url.pathname, message: err?.message }));
+        return jsonResponse({ error: 'Internal server error' }, 500);
+      }
+    }
+
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+    return new Response('Not found', { status: 404 });
+  },
+};

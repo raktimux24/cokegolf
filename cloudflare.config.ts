@@ -1,9 +1,11 @@
-import { defineConfig } from 'cf/config';
+import { defineConfig, defineWorker, bindings } from 'cf/config';
 
 export default defineConfig({
-  worker: {
+  worker: defineWorker({
     name: 'cokegolf',
-    compatibilityDate: '2026-12-02',
+    entrypoint: './src/worker.js',
+    compatibilityDate: '2026-12-08',
+    placement: { mode: 'smart' },
     observability: {
       enabled: true,
       traces: {
@@ -12,6 +14,13 @@ export default defineConfig({
     },
     assets: {
       notFoundHandling: 'single-page-application',
+      runWorkerFirst: ['/api/*'],
     },
-  },
+    env: {
+      DB: bindings.d1({
+        id: '8a7ed235-eb95-463b-9049-c9d33be9551b',
+        name: 'cokegolf-db',
+      }),
+    },
+  }),
 });

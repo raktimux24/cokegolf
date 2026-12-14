@@ -1,14 +1,7 @@
-// Points system: fewer strokes = higher points!
-export function calculateHolePoints(strokes, par) {
-  if (strokes === 1) return 500; // Hole-in-One jackpot!
-  const diff = strokes - par;
-  if (diff <= -2) return 400; // Eagle or better
-  if (diff === -1) return 300; // Birdie
-  if (diff === 0) return 200; // Par
-  if (diff === 1) return 120; // Bogey
-  if (diff === 2) return 60; // Double Bogey
-  return Math.max(10, 60 - (diff - 2) * 20);
-}
+import { calculateHolePoints } from './shared/course-data.js';
+import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
+
+export { calculateHolePoints };
 
 function pointsClass(strokes, par) {
   const diff = strokes - par;
@@ -37,22 +30,52 @@ function courseRank(totalPoints, holeCount) {
   return 'Alpine Explorer';
 }
 
+function formatCountdown(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h}h ${m}m left`;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export class GameUI {
   constructor(callbacks) {
     this.cb = callbacks;
+    this.selectedMode = 'championship';
     this.el = {
       hud: document.getElementById('hud'),
       bottomHud: document.getElementById('bottom-hud'),
       holeNum: document.getElementById('hud-hole-num'),
+      modeBadge: document.getElementById('hud-mode-badge'),
+      challengeHudPill: document.getElementById('hud-challenge-pill'),
       holeSelect: document.getElementById('hud-hole-select'),
       par: document.getElementById('hud-par'),
       strokes: document.getElementById('hud-strokes'),
       total: document.getElementById('hud-total'),
+      ghostLegend: document.getElementById('ghost-legend'),
+      legendPrimary: document.getElementById('legend-primary'),
+      legendPrimaryText: document.getElementById('legend-primary-text'),
+      legendPb: document.getElementById('legend-pb'),
+      legendPbText: document.getElementById('legend-pb-text'),
       powerPanel: document.getElementById('power-panel'),
       powerFill: document.getElementById('power-fill'),
       powerPercent: document.getElementById('power-percent'),
       toast: document.getElementById('toast'),
       titleOverlay: document.getElementById('title-overlay'),
+      streakCount: document.getElementById('streak-count'),
+      challengeBanner: document.getElementById('challenge-banner'),
+      nicknameInput: document.getElementById('input-nickname'),
+      btnModeChampionship: document.getElementById('btn-mode-championship'),
+      btnModeDaily: document.getElementById('btn-mode-daily'),
+      dailyResetTag: document.getElementById('daily-reset-tag'),
+      dailyHolesPreview: document.getElementById('daily-holes-preview'),
+      btnStartLabel: document.getElementById('btn-start-label'),
       completeOverlay: document.getElementById('hole-complete-overlay'),
       completeBadge: document.getElementById('complete-badge'),
       completeTitle: document.getElementById('complete-hole-title'),
@@ -61,22 +84,62 @@ export class GameUI {
       completeDiff: document.getElementById('complete-diff'),
       btnNextLabel: document.getElementById('btn-next-label'),
       scorecardOverlay: document.getElementById('scorecard-overlay'),
+      scorecardTitle: document.getElementById('scorecard-title'),
       scorecardBody: document.getElementById('scorecard-body'),
       scorecardRank: document.getElementById('scorecard-rank'),
+      scorecardGlobalRank: document.getElementById('scorecard-global-rank'),
       scTotalPar: document.getElementById('sc-total-par'),
       scTotalStrokes: document.getElementById('sc-total-strokes'),
       scTotalDiff: document.getElementById('sc-total-diff'),
+      leaderboardOverlay: document.getElementById('leaderboard-overlay'),
+      btnLbChampionship: document.getElementById('btn-lb-championship'),
+      btnLbDaily: document.getElementById('btn-lb-daily'),
+      lbMeta: document.getElementById('lb-meta'),
+      lbBody: document.getElementById('lb-body'),
       iconSoundOn: document.getElementById('icon-sound-on'),
       iconSoundOff: document.getElementById('icon-sound-off'),
     };
 
     this.toastTimer = null;
+    this.el.nicknameInput.value = getStoredNickname();
+    this.el.nicknameInput.addEventListener('input', () => {
+      const clean = sanitizeHandleClient(this.el.nicknameInput.value);
+      if (this.el.nicknameInput.value !== clean) {
+        this.el.nicknameInput.value = clean;
+      }
+      if (clean.length >= 3) saveStoredNickname(clean);
+    });
 
-    document.getElementById('btn-start').addEventListener('click', () => this.cb.onStart());
+    this.el.btnModeChampionship.addEventListener('click', () => this.setMode('championship'));
+    this.el.btnModeDaily.addEventListener('click', () => this.setMode('daily'));
+
+    document.getElementById('btn-start').addEventListener('click', () => {
+      const nick = this.getValidNickname();
+      if (!nick) return;
+      this.cb.onStart(this.selectedMode, nick);
+    });
     document.getElementById('btn-next-hole').addEventListener('click', () => this.cb.onNextHole());
     document.getElementById('btn-play-again').addEventListener('click', () => this.cb.onPlayAgain());
     document.getElementById('btn-reset-ball').addEventListener('click', () => this.cb.onResetBall());
     document.getElementById('btn-reset-cam').addEventListener('click', () => this.cb.onResetCam());
+    document.getElementById('btn-share-challenge').addEventListener('click', () => this.cb.onShareChallenge());
+    document.getElementById('btn-download-card').addEventListener('click', () => this.cb.onDownloadCard());
+
+    document.getElementById('btn-title-leaderboard').addEventListener('click', () => {
+      this.cb.onOpenLeaderboard(this.selectedMode);
+    });
+    document.getElementById('btn-hud-leaderboard').addEventListener('click', () => {
+      this.cb.onOpenLeaderboard(this.selectedMode);
+    });
+    document.getElementById('btn-scorecard-leaderboard').addEventListener('click', () => {
+      this.cb.onOpenLeaderboard(this.selectedMode);
+    });
+    document.getElementById('btn-close-leaderboard').addEventListener('click', () => {
+      this.el.leaderboardOverlay.classList.add('hidden');
+    });
+    this.el.btnLbChampionship.addEventListener('click', () => this.cb.onSwitchLeaderboardTab('championship'));
+    this.el.btnLbDaily.addEventListener('click', () => this.cb.onSwitchLeaderboardTab('daily'));
+
     this.el.holeSelect.addEventListener('change', (e) => {
       this.cb.onSelectHole(Number(e.target.value));
       e.target.blur();
@@ -88,12 +151,75 @@ export class GameUI {
     });
   }
 
-  showPlaying() {
+  getValidNickname() {
+    const raw = sanitizeHandleClient(this.el.nicknameInput.value);
+    if (raw.length < 3) {
+      this.el.nicknameInput.focus();
+      this.showToast('Enter a 3–12 char handle first!');
+      return null;
+    }
+    saveStoredNickname(raw);
+    return raw;
+  }
+
+  setMode(mode) {
+    this.selectedMode = mode === 'daily' ? 'daily' : 'championship';
+    this.el.btnModeChampionship.classList.toggle('active', this.selectedMode === 'championship');
+    this.el.btnModeDaily.classList.toggle('active', this.selectedMode === 'daily');
+    this.el.btnStartLabel.textContent =
+      this.selectedMode === 'daily' ? 'Start Daily Sprint' : 'Tee Off';
+    this.cb.onModeChanged?.(this.selectedMode);
+  }
+
+  setStreak(count) {
+    this.el.streakCount.textContent = String(count);
+  }
+
+  setDailyPreview(dailyInfo, allHoles) {
+    if (!dailyInfo) return;
+    const names = (dailyInfo.holeIds || [])
+      .map((id) => {
+        const h = allHoles.find((x) => x.id === id);
+        return h ? `#${h.id} ${h.name}` : `#${id}`;
+      })
+      .join(' • ');
+    this.el.dailyHolesPreview.textContent = names || '3 seeded alpine holes';
+    if (dailyInfo.resetsInSeconds > 0) {
+      this.el.dailyResetTag.textContent = formatCountdown(dailyInfo.resetsInSeconds);
+    }
+  }
+
+  setChallengeBanner(challengeRun) {
+    if (!challengeRun) {
+      this.el.challengeBanner.classList.add('hidden');
+      this.el.challengeHudPill.classList.add('hidden');
+      return;
+    }
+    const modeName = challengeRun.mode === 'daily' ? 'Daily Sprint' : '15-Hole';
+    this.el.challengeBanner.textContent = `⚔️ Challenge from ${challengeRun.nickname} (${modeName}) — Beat ${challengeRun.totalPoints.toLocaleString()} pts!`;
+    this.el.challengeBanner.classList.remove('hidden');
+
+    this.el.challengeHudPill.textContent = `⚔️ vs ${challengeRun.nickname} (${challengeRun.totalPoints.toLocaleString()} pts)`;
+    this.el.challengeHudPill.classList.remove('hidden');
+  }
+
+  updateGhostLegend(primaryLabel, pbLabel) {
+    const hasAny = Boolean(primaryLabel || pbLabel);
+    this.el.ghostLegend.classList.toggle('hidden', !hasAny);
+    this.el.legendPrimary.classList.toggle('hidden', !primaryLabel);
+    if (primaryLabel) this.el.legendPrimaryText.textContent = primaryLabel;
+    this.el.legendPb.classList.toggle('hidden', !pbLabel);
+    if (pbLabel) this.el.legendPbText.textContent = pbLabel;
+  }
+
+  showPlaying(mode) {
     this.el.titleOverlay.classList.add('hidden');
     this.el.completeOverlay.classList.add('hidden');
     this.el.scorecardOverlay.classList.add('hidden');
+    this.el.leaderboardOverlay.classList.add('hidden');
     this.el.hud.classList.remove('hidden');
     this.el.bottomHud.classList.remove('hidden');
+    this.el.modeBadge.classList.toggle('hidden', mode !== 'daily');
   }
 
   populateHoleSelect(holes) {
@@ -152,7 +278,7 @@ export class GameUI {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.el.toast.classList.add('hidden');
-    }, 2000);
+    }, 2200);
   }
 
   showHoleComplete(hole, strokes, isLastHole) {
@@ -176,6 +302,9 @@ export class GameUI {
     let playedCount = 0;
     this.el.scorecardBody.innerHTML = '';
 
+    this.el.scorecardTitle.textContent =
+      meta?.mode === 'daily' ? 'Daily Sprint Scorecard' : 'Official Scorecard';
+
     holes.forEach((h, i) => {
       const hasScore = typeof scores[i] === 'number';
       const isFailed = meta && meta.endedEarly && i === meta.failedHoleIdx;
@@ -190,7 +319,7 @@ export class GameUI {
         playedCount += 1;
         tr.innerHTML = `
           <td><strong>#${h.id}</strong></td>
-          <td>${h.name}</td>
+          <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td><strong>${st}</strong></td>
           <td><span class="diff-pill ${pointsClass(st, h.par)}">+${pts}</span></td>
@@ -198,7 +327,7 @@ export class GameUI {
       } else if (isFailed) {
         tr.innerHTML = `
           <td><strong>#${h.id}</strong></td>
-          <td>${h.name}</td>
+          <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td><strong>DNF</strong></td>
           <td><span class="diff-pill over">0</span></td>
@@ -206,7 +335,7 @@ export class GameUI {
       } else {
         tr.innerHTML = `
           <td><strong>#${h.id}</strong></td>
-          <td>${h.name}</td>
+          <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td>—</td>
           <td>—</td>
@@ -222,14 +351,71 @@ export class GameUI {
         ? 'even'
         : 'over';
 
+    const rankText = courseRank(totalPoints, playedCount);
     if (meta && meta.endedEarly) {
       this.el.scorecardRank.textContent = `Game Over (${meta.reason}) • ${totalPoints.toLocaleString()} pts`;
     } else {
-      this.el.scorecardRank.textContent = `${courseRank(totalPoints, playedCount)} • ${totalPoints.toLocaleString()} pts`;
+      this.el.scorecardRank.textContent = `${rankText} • ${totalPoints.toLocaleString()} pts`;
     }
+    this.el.scorecardGlobalRank.textContent = 'Saving to leaderboard…';
+    this.el.scorecardGlobalRank.classList.remove('hidden');
+
     this.el.scTotalPar.innerHTML = `<strong>${totalPar}</strong>`;
     this.el.scTotalStrokes.innerHTML = `<strong>${totalStrokes}</strong>`;
     this.el.scTotalDiff.innerHTML = `<span class="diff-pill ${totalClass}">${totalPoints.toLocaleString()} pts</span>`;
     this.el.scorecardOverlay.classList.remove('hidden');
+    return { totalPoints, totalStrokes, totalPar, rankText };
+  }
+
+  setScorecardRankResult(rank, mode, isOffline = false) {
+    if (isOffline || !rank) {
+      this.el.scorecardGlobalRank.textContent = 'Offline mode — local scorecard ready';
+      return;
+    }
+    const label = mode === 'daily' ? 'Daily Sprint' : 'Global';
+    this.el.scorecardGlobalRank.textContent = `🏆 ${label} Rank #${rank}`;
+  }
+
+  showLeaderboardLoading(mode) {
+    this.el.btnLbChampionship.classList.toggle('active', mode !== 'daily');
+    this.el.btnLbDaily.classList.toggle('active', mode === 'daily');
+    this.el.lbMeta.textContent = 'Loading standings…';
+    this.el.lbBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;">Loading…</td></tr>';
+    this.el.leaderboardOverlay.classList.remove('hidden');
+  }
+
+  renderLeaderboard(mode, data) {
+    this.el.btnLbChampionship.classList.toggle('active', mode !== 'daily');
+    this.el.btnLbDaily.classList.toggle('active', mode === 'daily');
+    this.el.lbMeta.textContent =
+      mode === 'daily'
+        ? `Daily Sprint Standings (${data.date}) — Top 25`
+        : '15-Hole Championship Standings — Top 25';
+
+    const entries = data?.entries || [];
+    this.el.lbBody.innerHTML = '';
+    if (entries.length === 0) {
+      this.el.lbBody.innerHTML =
+        '<tr><td colspan="6" style="text-align:center;padding:20px;color:#5a687c;">No runs recorded yet. Be the first on the board!</td></tr>';
+      return;
+    }
+
+    const totalPossible = mode === 'daily' ? 3 : 15;
+    entries.forEach((entry, idx) => {
+      const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${medal}</strong></td>
+        <td><strong>${escapeHtml(entry.nickname)}</strong></td>
+        <td>${entry.holes_completed}/${totalPossible}</td>
+        <td>${entry.total_strokes}</td>
+        <td><span class="diff-pill under">${Number(entry.total_points).toLocaleString()}</span></td>
+        <td><button class="lb-race-btn" type="button">⚔️ Race</button></td>
+      `;
+      tr.querySelector('.lb-race-btn').addEventListener('click', () => {
+        this.cb.onRaceChallengeId(entry.id);
+      });
+      this.el.lbBody.appendChild(tr);
+    });
   }
 }

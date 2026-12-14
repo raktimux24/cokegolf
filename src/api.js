@@ -1,0 +1,174 @@
+import { getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+
+const KEY_NICKNAME = 'cokegolf_nickname';
+const KEY_PB_GHOSTS = 'cokegolf_pb_ghosts_v1';
+const KEY_STREAK = 'cokegolf_daily_streak_v1';
+
+export function sanitizeHandleClient(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[^A-Za-z0-9 _-]/g, '');
+  return clean.slice(0, 12);
+}
+
+export function getStoredNickname() {
+  try {
+    const saved = localStorage.getItem(KEY_NICKNAME);
+    if (saved && saved.trim().length >= 3) return saved.trim().slice(0, 12);
+  } catch {
+    // ignore storage errors
+  }
+  return 'AlpineAce';
+}
+
+export function saveStoredNickname(name) {
+  const clean = sanitizeHandleClient(name);
+  if (clean.length >= 3) {
+    try {
+      localStorage.setItem(KEY_NICKNAME, clean);
+    } catch {
+      // ignore
+    }
+    return clean;
+  }
+  return getStoredNickname();
+}
+
+export function getDailyStreak() {
+  const today = getUtcDateString();
+  const yesterday = getUtcDateString(new Date(Date.now() - 86400000));
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY_STREAK) || 'null');
+    if (!data || typeof data.count !== 'number') {
+      return { count: 0, completedToday: false, lastDate: '' };
+    }
+    const completedToday = data.lastDate === today;
+    const active = data.lastDate === today || data.lastDate === yesterday;
+    return {
+      count: active ? data.count : 0,
+      completedToday,
+      lastDate: data.lastDate || '',
+    };
+  } catch {
+    return { count: 0, completedToday: false, lastDate: '' };
+  }
+}
+
+export function recordDailyCompletion(utcDate = getUtcDateString()) {
+  const yesterday = getUtcDateString(new Date(Date.parse(`${utcDate}T00:00:00Z`) - 86400000));
+  const cur = getDailyStreak();
+  let nextCount = 1;
+  if (cur.lastDate === utcDate) {
+    nextCount = Math.max(1, cur.count);
+  } else if (cur.lastDate === yesterday) {
+    nextCount = cur.count + 1;
+  }
+  const next = { count: nextCount, lastDate: utcDate };
+  try {
+    localStorage.setItem(KEY_STREAK, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return { count: nextCount, completedToday: true, lastDate: utcDate };
+}
+
+export function getLocalPbGhost(holeId) {
+  try {
+    const map = JSON.parse(localStorage.getItem(KEY_PB_GHOSTS) || '{}');
+    return map[String(holeId)] || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalPbGhost(holeId, candidate) {
+  if (!candidate || !Array.isArray(candidate.keyframes) || candidate.keyframes.length < 2) {
+    return false;
+  }
+  try {
+    const map = JSON.parse(localStorage.getItem(KEY_PB_GHOSTS) || '{}');
+    const prev = map[String(holeId)];
+    const isBetter =
+      !prev ||
+      candidate.points > prev.points ||
+      (candidate.points === prev.points && candidate.strokes < prev.strokes) ||
+      (candidate.points === prev.points &&
+        candidate.strokes === prev.strokes &&
+        candidate.durationMs < prev.durationMs);
+    if (!isBetter) return false;
+    map[String(holeId)] = candidate;
+    localStorage.setItem(KEY_PB_GHOSTS, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchDailyChallenge() {
+  try {
+    const res = await fetch('/api/daily');
+    if (res.ok) return await res.json();
+  } catch {
+    // fallback below
+  }
+  const date = getUtcDateString();
+  return {
+    date,
+    holeIds: getDailySprintHoleIds(date),
+    resetsInSeconds: 0,
+    topRun: null,
+  };
+}
+
+export async function fetchLeaderboard(mode = 'championship', date = getUtcDateString()) {
+  try {
+    const qs = new URLSearchParams({ mode, ...(mode === 'daily' ? { date } : {}) });
+    const res = await fetch(`/api/leaderboard?${qs.toString()}`);
+    if (res.ok) return await res.json();
+  } catch {
+    // ignore
+  }
+  return { mode, date, entries: [] };
+}
+
+export async function fetchHoleGhosts({ mode, date, holeId, challengeId }) {
+  try {
+    const qs = new URLSearchParams({
+      mode,
+      holeId: String(holeId),
+      ...(mode === 'daily' && date ? { date } : {}),
+      ...(challengeId ? { challengeId } : {}),
+    });
+    const res = await fetch(`/api/ghosts?${qs.toString()}`);
+    if (res.ok) return await res.json();
+  } catch {
+    // ignore
+  }
+  return { holeId, worldBest: null, challenge: null };
+}
+
+export async function fetchChallengeRun(runId) {
+  try {
+    const res = await fetch(`/api/challenge/${encodeURIComponent(runId)}`);
+    if (res.ok) return await res.json();
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function submitRun(payload) {
+  try {
+    const res = await fetch('/api/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data?.error || 'Upload failed' };
+    return data;
+  } catch {
+    return { ok: false, error: 'Network unavailable' };
+  }
+}
