@@ -149,6 +149,46 @@ let scores = [];
 let holeKeyframes = [];
 let lastRoundSummary = null;
 let lastLbMode = 'championship';
+let pendingLeaveTarget = null; // null | 'title' | 'championship' | 'daily'
+
+function hasActiveProgress() {
+  return scores.some((s) => typeof s === 'number') || strokes > 0 || physics.moving;
+}
+
+function clearActiveChallenge() {
+  activeChallenge = null;
+  ui.setChallengeBanner(null);
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('challenge')) {
+    url.searchParams.delete('challenge');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  }
+}
+
+function performReturnToMenu() {
+  pendingLeaveTarget = null;
+  cancelAim();
+  isOrbiting = false;
+  container.classList.remove('orbiting');
+  physics.vel.x = 0;
+  physics.vel.z = 0;
+  physics.moving = false;
+  ghostRecorder.reset();
+  ghostPlayer.clear();
+  clearActiveChallenge();
+  gameState = 'title';
+  ui.setMode(gameMode);
+  ui.showTitle();
+}
+
+function performLeaveToMode(mode) {
+  pendingLeaveTarget = null;
+  ui.showConfirmLeave(false);
+  ui.hideLeaderboard();
+  clearActiveChallenge();
+  const nick = ui.getValidNickname() || playerNickname || 'AlpineAce';
+  startGameSession(mode, nick);
+}
 
 // Camera spherical orbit state around the ball
 let camYaw = 0;
@@ -346,6 +386,40 @@ const ui = new GameUI({
     if (!lastRoundSummary) return;
     downloadScorecardPng(lastRoundSummary);
     ui.showToast('Scorecard PNG downloaded!');
+  },
+  onRequestMenu() {
+    if (gameState === 'playing' && hasActiveProgress()) {
+      pendingLeaveTarget = 'title';
+      ui.showConfirmLeave(true);
+      return;
+    }
+    performReturnToMenu();
+  },
+  onClearChallenge() {
+    clearActiveChallenge();
+    ui.showToast('Challenge cleared');
+  },
+  onPlayFromLeaderboard(mode) {
+    const targetMode = mode === 'daily' ? 'daily' : 'championship';
+    if (gameState === 'playing' && hasActiveProgress()) {
+      pendingLeaveTarget = targetMode;
+      ui.hideLeaderboard();
+      ui.showConfirmLeave(true);
+      return;
+    }
+    performLeaveToMode(targetMode);
+  },
+  onCancelLeave() {
+    pendingLeaveTarget = null;
+    ui.showConfirmLeave(false);
+  },
+  onConfirmLeave() {
+    const target = pendingLeaveTarget || 'title';
+    if (target === 'title') {
+      performReturnToMenu();
+    } else {
+      performLeaveToMode(target);
+    }
   },
 });
 
@@ -672,8 +746,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   keys[e.code] = true;
-  if (e.code === 'Escape' && isAiming) {
-    cancelAim();
+  if (e.code === 'Escape') {
+    if (isAiming) cancelAim();
+    pendingLeaveTarget = null;
+    ui.showConfirmLeave(false);
+    ui.hideLeaderboard();
+  }
+  if (e.code === 'KeyH' && (gameState === 'playing' || gameState === 'scorecard')) {
+    if (gameState === 'playing' && hasActiveProgress()) {
+      pendingLeaveTarget = 'title';
+      ui.showConfirmLeave(true);
+    } else {
+      performReturnToMenu();
+    }
   }
   if (e.code === 'KeyL') {
     openLeaderboardModal(gameMode);

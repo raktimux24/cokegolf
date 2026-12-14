@@ -17,10 +17,10 @@
   <!-- Top HUD -->
   <header id="hud" class="hud hidden">
     <div class="hud-left">
-      <div class="brand-pill">
+      <button id="btn-brand-home" class="brand-pill" type="button" title="Change Mode / Home (H)" aria-label="Change Mode / Home">
         <span class="brand-dot"></span>
         <span class="brand-name">COKEGOLF</span>
-      </div>
+      </button>
       <div class="hole-pill">
         <div class="hole-meta">
           <div class="hole-num-row">
@@ -51,6 +51,12 @@
       </div>
 
       <div class="hud-actions">
+        <button id="btn-hud-home" class="icon-btn" title="Change Mode / Home (H)" aria-label="Change Mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+        </button>
         <button id="btn-hud-leaderboard" class="icon-btn" title="Leaderboard (L)" aria-label="Leaderboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
@@ -132,7 +138,10 @@
       <h1 class="title-logo">Coke<span>Golf</span></h1>
       <p class="title-sub">Race live World Record &amp; Personal Best ghost balls across sunlit alpine peaks, bridges, ice, and windmills.</p>
 
-      <div id="challenge-banner" class="challenge-banner hidden"></div>
+      <div id="challenge-banner" class="challenge-banner hidden">
+        <span id="challenge-banner-text"></span>
+        <button id="btn-clear-challenge" class="challenge-clear-btn" type="button" title="Clear Challenge" aria-label="Clear Challenge">✕</button>
+      </div>
 
       <!-- Player Handle -->
       <div class="handle-row">
@@ -264,6 +273,9 @@
       </div>
 
       <div class="scorecard-footer">
+        <button id="btn-scorecard-mode" class="secondary-btn" type="button">
+          <span>Change Mode</span>
+        </button>
         <button id="btn-scorecard-leaderboard" class="secondary-btn" type="button">
           <span>Leaderboard</span>
         </button>
@@ -315,6 +327,28 @@
           </thead>
           <tbody id="lb-body"></tbody>
         </table>
+      </div>
+
+      <div class="lb-footer">
+        <button id="btn-lb-play-mode" class="primary-btn" type="button">
+          <span id="btn-lb-play-label">Play Championship</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mid-Round Leave Confirmation Modal -->
+  <div id="confirm-leave-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card">
+      <h3 class="confirm-title">Leave current round?</h3>
+      <p class="confirm-desc">Your current unsubmitted progress will be discarded and won't be saved to the leaderboard.</p>
+      <div class="confirm-actions">
+        <button id="btn-cancel-leave" class="secondary-btn" type="button">Keep Playing</button>
+        <button id="btn-confirm-leave" class="primary-btn" type="button">Leave Run</button>
       </div>
     </div>
   </div>

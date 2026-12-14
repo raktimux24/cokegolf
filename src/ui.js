@@ -70,6 +70,7 @@ export class GameUI {
       titleOverlay: document.getElementById('title-overlay'),
       streakCount: document.getElementById('streak-count'),
       challengeBanner: document.getElementById('challenge-banner'),
+      challengeBannerText: document.getElementById('challenge-banner-text'),
       nicknameInput: document.getElementById('input-nickname'),
       btnModeChampionship: document.getElementById('btn-mode-championship'),
       btnModeDaily: document.getElementById('btn-mode-daily'),
@@ -96,10 +97,13 @@ export class GameUI {
       btnLbDaily: document.getElementById('btn-lb-daily'),
       lbMeta: document.getElementById('lb-meta'),
       lbBody: document.getElementById('lb-body'),
+      lbPlayLabel: document.getElementById('btn-lb-play-label'),
+      confirmLeaveOverlay: document.getElementById('confirm-leave-overlay'),
       iconSoundOn: document.getElementById('icon-sound-on'),
       iconSoundOff: document.getElementById('icon-sound-off'),
     };
 
+    this.activeLeaderboardMode = 'championship';
     this.toastTimer = null;
     this.el.nicknameInput.value = getStoredNickname();
     this.el.nicknameInput.addEventListener('input', () => {
@@ -134,6 +138,15 @@ export class GameUI {
     document.getElementById('btn-scorecard-leaderboard').addEventListener('click', () => {
       this.cb.onOpenLeaderboard(this.selectedMode);
     });
+    document.getElementById('btn-brand-home').addEventListener('click', () => this.cb.onRequestMenu());
+    document.getElementById('btn-hud-home').addEventListener('click', () => this.cb.onRequestMenu());
+    document.getElementById('btn-scorecard-mode').addEventListener('click', () => this.cb.onRequestMenu());
+    document.getElementById('btn-clear-challenge').addEventListener('click', () => this.cb.onClearChallenge());
+    document.getElementById('btn-lb-play-mode').addEventListener('click', () => {
+      this.cb.onPlayFromLeaderboard(this.activeLeaderboardMode);
+    });
+    document.getElementById('btn-cancel-leave').addEventListener('click', () => this.cb.onCancelLeave());
+    document.getElementById('btn-confirm-leave').addEventListener('click', () => this.cb.onConfirmLeave());
     document.getElementById('btn-close-leaderboard').addEventListener('click', () => {
       this.el.leaderboardOverlay.classList.add('hidden');
     });
@@ -196,11 +209,29 @@ export class GameUI {
       return;
     }
     const modeName = challengeRun.mode === 'daily' ? 'Daily Sprint' : '15-Hole';
-    this.el.challengeBanner.textContent = `⚔️ Challenge from ${challengeRun.nickname} (${modeName}) — Beat ${challengeRun.totalPoints.toLocaleString()} pts!`;
+    this.el.challengeBannerText.textContent = `⚔️ Challenge from ${challengeRun.nickname} (${modeName}) — Beat ${challengeRun.totalPoints.toLocaleString()} pts!`;
     this.el.challengeBanner.classList.remove('hidden');
 
     this.el.challengeHudPill.textContent = `⚔️ vs ${challengeRun.nickname} (${challengeRun.totalPoints.toLocaleString()} pts)`;
     this.el.challengeHudPill.classList.remove('hidden');
+  }
+
+  showTitle() {
+    this.el.hud.classList.add('hidden');
+    this.el.bottomHud.classList.add('hidden');
+    this.el.completeOverlay.classList.add('hidden');
+    this.el.scorecardOverlay.classList.add('hidden');
+    this.el.leaderboardOverlay.classList.add('hidden');
+    this.el.confirmLeaveOverlay.classList.add('hidden');
+    this.el.titleOverlay.classList.remove('hidden');
+  }
+
+  showConfirmLeave(visible) {
+    this.el.confirmLeaveOverlay.classList.toggle('hidden', !visible);
+  }
+
+  hideLeaderboard() {
+    this.el.leaderboardOverlay.classList.add('hidden');
   }
 
   updateGhostLegend(primaryLabel, pbLabel) {
@@ -377,16 +408,22 @@ export class GameUI {
   }
 
   showLeaderboardLoading(mode) {
-    this.el.btnLbChampionship.classList.toggle('active', mode !== 'daily');
-    this.el.btnLbDaily.classList.toggle('active', mode === 'daily');
+    this.activeLeaderboardMode = mode === 'daily' ? 'daily' : 'championship';
+    this.el.btnLbChampionship.classList.toggle('active', this.activeLeaderboardMode !== 'daily');
+    this.el.btnLbDaily.classList.toggle('active', this.activeLeaderboardMode === 'daily');
+    this.el.lbPlayLabel.textContent =
+      this.activeLeaderboardMode === 'daily' ? 'Play Daily Sprint' : 'Play Championship';
     this.el.lbMeta.textContent = 'Loading standings…';
     this.el.lbBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;">Loading…</td></tr>';
     this.el.leaderboardOverlay.classList.remove('hidden');
   }
 
   renderLeaderboard(mode, data) {
-    this.el.btnLbChampionship.classList.toggle('active', mode !== 'daily');
-    this.el.btnLbDaily.classList.toggle('active', mode === 'daily');
+    this.activeLeaderboardMode = mode === 'daily' ? 'daily' : 'championship';
+    this.el.btnLbChampionship.classList.toggle('active', this.activeLeaderboardMode !== 'daily');
+    this.el.btnLbDaily.classList.toggle('active', this.activeLeaderboardMode === 'daily');
+    this.el.lbPlayLabel.textContent =
+      this.activeLeaderboardMode === 'daily' ? 'Play Daily Sprint' : 'Play Championship';
     this.el.lbMeta.textContent =
       mode === 'daily'
         ? `Daily Sprint Standings (${data.date}) — Top 25`
