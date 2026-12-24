@@ -85,7 +85,8 @@ export class LookStage {
     });
 
     const sway = 0.35 + Math.sin(elapsed * 0.3) * 0.25;
-    camera.position.set(CENTER.x + Math.sin(sway) * 3.5, CENTER.y + 1.75, CENTER.z + Math.cos(sway) * 3.5);
+    const dist = camera.aspect < 1 ? 4.3 : 3.5; // Upright phones see less to the sides
+    camera.position.set(CENTER.x + Math.sin(sway) * dist, CENTER.y + dist / 2, CENTER.z + Math.cos(sway) * dist);
     camera.lookAt(CENTER.x, CENTER.y + 0.25, CENTER.z);
   }
 }
