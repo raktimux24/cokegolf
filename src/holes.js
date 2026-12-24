@@ -56,19 +56,21 @@ export function buildContouredFairway(minX, maxX, minZ, maxZ, heightFn, segsZ = 
 
   const nonIdx = geo.toNonIndexed();
   const nPos = nonIdx.attributes.position;
-  const colors = [];
-  const cLight = new THREE.Color(0x5ed971);
-  const cDark = new THREE.Color(0x49c25d);
-
   const rowStep = length / segsZ;
-  for (let i = 0; i < nPos.count; i += 3) {
-    const avgZ = (nPos.getZ(i) + nPos.getZ(i + 1) + nPos.getZ(i + 2)) / 3;
-    const rowIdx = Math.floor((avgZ - minZ) / rowStep);
-    const stripe = Math.floor(rowIdx / 2) % 2 === 0;
-    const c = stripe ? cLight : cDark;
-    for (let k = 0; k < 3; k++) colors.push(c.r, c.g, c.b);
-  }
-  nonIdx.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const paint = (light, dark) => {
+    const colors = [];
+    const cLight = new THREE.Color(light);
+    const cDark = new THREE.Color(dark);
+    for (let i = 0; i < nPos.count; i += 3) {
+      const avgZ = (nPos.getZ(i) + nPos.getZ(i + 1) + nPos.getZ(i + 2)) / 3;
+      const rowIdx = Math.floor((avgZ - minZ) / rowStep);
+      const stripe = Math.floor(rowIdx / 2) % 2 === 0;
+      const c = stripe ? cLight : cDark;
+      for (let k = 0; k < 3; k++) colors.push(c.r, c.g, c.b);
+    }
+    nonIdx.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  };
+  paint(0x5ed971, 0x49c25d);
   nonIdx.computeVertexNormals();
 
   const turf = new THREE.Mesh(
@@ -76,6 +78,7 @@ export function buildContouredFairway(minX, maxX, minZ, maxZ, heightFn, segsZ = 
     new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.84 })
   );
   turf.receiveShadow = true;
+  turf.userData = { kind: 'turf', paint };
   group.add(turf);
 
   // Solid base plinth well underneath fairway (zero z-fighting)
@@ -283,6 +286,7 @@ export function buildStream(centerZ = 0, widthZ = 5.1) {
     group.add(f);
     foams.push(f);
   }
+  group.userData = { kind: 'stream', centerZ, widthZ, water: waterMat, foam: foamMat };
 
   return {
     group,
@@ -368,6 +372,7 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
   const roofSnow = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.5, 6), mCream);
   roofSnow.position.set(0, archH + 2.74, 0);
   roofSnow.rotation.y = Math.PI / 6;
+  roofSnow.userData.kind = 'roofSnow';
   wmGroup.add(roofSnow);
 
   // Rotating rotor hub cleanly in front of tower (zero clipping!)
@@ -436,6 +441,7 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   );
   matMesh.position.set(tee.x, teeY + 0.012, tee.z);
   matMesh.receiveShadow = true;
+  matMesh.userData.kind = 'teeMat';
   group.add(matMesh);
 
   [-0.58, 0.58].forEach((offset) => {

@@ -32,7 +32,9 @@ import {
 } from './share.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
+import { everyHoleOpen } from './test-version.js';
 import { WORLDS, worldOf } from './worlds.js';
+import { createScenery } from './scenery/index.js';
 import { cheerFor } from './cheers.js';
 import { BallLooks } from './looks/ball-looks.js';
 import { Celebrations } from './looks/celebrations.js';
@@ -104,11 +106,15 @@ scene.add(rimLight);
 // ---------------- World, Particles, Physics, Ball ----------------
 const environment = createMountainEnvironment(scene);
 
-// Holes played from the map take on the time of day of their stretch; the rounds stay in full sun
-let shownLook = null;
-function setLook(look) {
-  if (look === shownLook) return;
-  shownLook = look;
+const scenery = createScenery(scene, environment, { isTouchDevice });
+
+// Holes played from the map stand in the place their stretch is about; the rounds stay in the meadow
+let shownWorld = null;
+function showWorld(world) {
+  if (world === shownWorld) return;
+  shownWorld = world;
+  scenery.show(world.place);
+  const { look } = world;
   environment.setLook(look);
   scene.fog.color.set(look.fog);
   hemiLight.color.set(look.hemi[0]);
@@ -238,7 +244,7 @@ function performReturnToMenu() {
   ghostPlayer.clear();
   clearActiveChallenge();
   gameState = 'title';
-  setLook(WORLDS[0].look);
+  showWorld(WORLDS[0]);
   holeMap.hide();
   ui.setMode(gameMode);
   ui.showTitle();
@@ -726,7 +732,7 @@ function loadHole(index) {
   clearSplash();
   celebrations.clear();
   holeShare = null;
-  setLook((gameMode === 'map' ? worldOf(hole.id) : WORLDS[0]).look);
+  showWorld(gameMode === 'map' ? worldOf(hole.id) : WORLDS[0]);
   ui.setChallengePillVisible(
     Boolean(activeChallenge) && (!activeChallenge.holeId || activeChallenge.holeId === hole.id)
   );
@@ -735,6 +741,7 @@ function loadHole(index) {
     scene.remove(activeHoleMesh.group);
   }
   activeHoleMesh = hole.buildMesh();
+  scenery.dress(activeHoleMesh.group);
   scene.add(activeHoleMesh.group);
 
   strokes = 0;
@@ -1253,6 +1260,7 @@ function animate() {
 
   // Update environment clouds, active hole animations (stream, windmill, flags), and particles
   environment.update(dt);
+  scenery.update(dt, camera);
   if (activeHoleMesh) activeHoleMesh.update(dt, elapsed);
   particles.update(dt);
 
@@ -1325,12 +1333,14 @@ function animate() {
         })
       );
       const holePts = calculateHolePoints(strokes, hole.par);
-      saveLocalPbGhost(hole.id, {
-        strokes,
-        points: holePts,
-        durationMs: recordedFrames[recordedFrames.length - 1][0],
-        keyframes: recordedFrames,
-      });
+      if (!(everyHoleOpen && gameMode === 'map')) {
+        saveLocalPbGhost(hole.id, {
+          strokes,
+          points: holePts,
+          durationMs: recordedFrames[recordedFrames.length - 1][0],
+          keyframes: recordedFrames,
+        });
+      }
       prepareHoleShare(hole, strokes, recordedFrames);
       if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
       updateHud();

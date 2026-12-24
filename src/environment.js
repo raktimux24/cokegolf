@@ -1,14 +1,5 @@
 import * as THREE from 'three';
-
-// Deterministic pseudo-random generator for reproducible scenic placement
-function mulberry32(seed) {
-  return function () {
-    let t = (seed += 0x6d2b79f5);
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { groundHeight, mulberry32 } from './scenery/low-poly.js';
 
 // Gradient colors for the sky dome, from three colors: overhead, middle and horizon
 function skyColors(pos, [top, mid, horizon]) {
@@ -31,7 +22,7 @@ function skyColors(pos, [top, mid, horizon]) {
   return new THREE.Float32BufferAttribute(colors, 3);
 }
 
-// Create the sky dome with its sun (or moon) and stars. setLook changes the time of day
+// Create the sky dome with its sun. setLook changes the time of day
 export function createSkyDome() {
   const skyGeo = new THREE.SphereGeometry(180, 24, 16);
   const skyMat = new THREE.MeshBasicMaterial({
@@ -47,30 +38,10 @@ export function createSkyDome() {
   const sun = new THREE.Mesh(sunGeo, sunMat);
   sky.add(sun);
 
-  const rand = mulberry32(1512);
-  const starSpots = [];
-  for (let i = 0; i < 260; i++) {
-    const around = rand() * Math.PI * 2;
-    const up = 0.12 + rand() * 1.3;
-    starSpots.push(
-      Math.cos(around) * Math.cos(up) * 170,
-      Math.sin(up) * 170,
-      Math.sin(around) * Math.cos(up) * 170
-    );
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starSpots, 3));
-  const stars = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ color: 0xffffff, size: 2.4, sizeAttenuation: false, fog: false })
-  );
-  sky.add(stars);
-
   sky.userData.setLook = (look) => {
     skyGeo.setAttribute('color', skyColors(skyGeo.attributes.position, look.sky));
     sunMat.color.set(look.disc.color);
     sun.position.set(...look.disc.at);
-    stars.visible = look.stars;
   };
   return sky;
 }
@@ -189,6 +160,7 @@ export function createPineTree(scale = 1, paletteIdx = 0, snowy = false) {
   });
 
   group.scale.setScalar(scale);
+  group.userData.kind = 'pine';
   return group;
 }
 
@@ -202,6 +174,7 @@ export function createRock(scale = 1, color = 0x8a97a6) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(scale * 1.15, scale * 0.72, scale);
+  mesh.userData.kind = 'rock';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
@@ -507,6 +480,9 @@ function createFlyingBird(color = 0xffffff) {
 // Build the full alpine valley backdrop + drifting clouds + course signs
 export function createMountainEnvironment(scene) {
   const envGroup = new THREE.Group();
+  // Everything that belongs to the summer valley alone. Other places bring their own
+  const meadow = new THREE.Group();
+  envGroup.add(meadow);
   const rand = mulberry32(4207);
 
   // Sky dome
@@ -518,20 +494,7 @@ export function createMountainEnvironment(scene) {
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position;
   for (let i = 0; i < gPos.count; i++) {
-    const x = gPos.getX(i);
-    const z = gPos.getZ(i);
-    const dist = Math.hypot(x, z);
-    // Keep central course plateau relatively flat at y = -0.35
-    let y = -0.35;
-    if (dist > 16) {
-      const t = Math.min(1, (dist - 16) / 36);
-      y +=
-        t *
-        (Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.8 +
-          Math.sin((x + z) * 0.05) * 2.5 +
-          t * 5.2);
-    }
-    gPos.setY(i, y);
+    gPos.setY(i, groundHeight(gPos.getX(i), gPos.getZ(i)));
   }
   groundGeo.computeVertexNormals();
   const nonIdxGround = groundGeo.toNonIndexed();
@@ -557,7 +520,7 @@ export function createMountainEnvironment(scene) {
     })
   );
   ground.receiveShadow = true;
-  envGroup.add(ground);
+  meadow.add(ground);
 
   // Surrounding ring of majestic snow-capped peaks framing the horizon
   const peakCount = 20;
@@ -569,7 +532,7 @@ export function createMountainEnvironment(scene) {
     const peak = createMountainPeak(radius, height, 100 + i * 37);
     peak.position.set(Math.cos(angle) * dist, -1.5, Math.sin(angle) * dist);
     peak.rotation.y = rand() * Math.PI * 2;
-    envGroup.add(peak);
+    meadow.add(peak);
 
     // Secondary shoulder peak for richer alpine silhouettes
     if (rand() > 0.3) {
@@ -580,7 +543,7 @@ export function createMountainEnvironment(scene) {
         -1.5,
         Math.sin(offsetA) * (dist - 5)
       );
-      envGroup.add(sub);
+      meadow.add(sub);
     }
   }
 
@@ -593,7 +556,7 @@ export function createMountainEnvironment(scene) {
   heroPeaks.forEach((hp) => {
     const p = createMountainPeak(hp.r, hp.h, hp.seed);
     p.position.set(hp.x, -1.5, hp.z);
-    envGroup.add(p);
+    meadow.add(p);
   });
 
   // Outer ring of pine trees framing the valley (kept well clear of the central course area)
@@ -609,7 +572,7 @@ export function createMountainEnvironment(scene) {
     const tree = createPineTree(scale, i % 3, snowy);
     tree.position.set(x, -0.35, z);
     tree.rotation.y = rand() * Math.PI * 2;
-    envGroup.add(tree);
+    meadow.add(tree);
   }
 
   // Scattered scenic boulders & wildflowers
@@ -622,7 +585,7 @@ export function createMountainEnvironment(scene) {
     const rock = createRock(0.6 + rand() * 0.9);
     rock.position.set(x, -0.1, z);
     rock.rotation.set(rand(), rand(), rand());
-    envGroup.add(rock);
+    meadow.add(rock);
   }
 
   for (let i = 0; i < 26; i++) {
@@ -633,7 +596,7 @@ export function createMountainEnvironment(scene) {
     if (Math.abs(x) < 5.5 && Math.abs(z) < 14) continue;
     const patch = createFlowerPatch(900 + i * 13);
     patch.position.set(x, -0.32, z);
-    envGroup.add(patch);
+    meadow.add(patch);
   }
 
   // Low-poly drifting clouds
@@ -695,8 +658,8 @@ export function createMountainEnvironment(scene) {
   envGroup.add(rightBall);
 
   // Alpine resort umbrellas
-  envGroup.add(createUmbrella(-8.4, -8.8));
-  envGroup.add(createUmbrella(9.2, -8.4));
+  meadow.add(createUmbrella(-8.4, -8.8));
+  meadow.add(createUmbrella(9.2, -8.4));
 
   // ---- Meandering Alpine Cows in the outer grasslands (strictly outside all course fairways) ----
   const cows = [];
@@ -717,7 +680,7 @@ export function createMountainEnvironment(scene) {
       -0.35,
       zone.cz + Math.sin(zone.phase * 0.85) * zone.rz
     );
-    envGroup.add(cow);
+    meadow.add(cow);
     cows.push(cow);
   });
 
@@ -747,6 +710,18 @@ export function createMountainEnvironment(scene) {
   let envElapsed = 0;
   return {
     group: envGroup,
+    meadow,
+    landmarks: [
+      ...[[heroBoard, 6.4, 2.0], [leftBoard, 4.6, 1.5], [rightBoard, 4.6, 1.5]].map(([board, width, height]) => ({
+        kind: 'sign',
+        x: board.position.x,
+        y: board.position.y + height + 1.3,
+        z: board.position.z,
+        turn: board.rotation.y,
+        width,
+      })),
+      ...[leftBall, rightBall].map(({ position: { x, y, z } }) => ({ kind: 'ball', x, y: y + 2.12, z })),
+    ],
     setLook: sky.userData.setLook,
     update(dt) {
       envElapsed += dt;
