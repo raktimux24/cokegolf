@@ -10,14 +10,12 @@ function mulberry32(seed) {
   };
 }
 
-// Create a vibrant gradient sky dome
-export function createSkyDome() {
-  const skyGeo = new THREE.SphereGeometry(180, 24, 16);
-  const pos = skyGeo.attributes.position;
+// Gradient colors for the sky dome, from three colors: overhead, middle and horizon
+function skyColors(pos, [top, mid, horizon]) {
   const colors = [];
-  const topColor = new THREE.Color(0x2d8be8);
-  const midColor = new THREE.Color(0x74c7f8);
-  const horizonColor = new THREE.Color(0xfff1d6);
+  const topColor = new THREE.Color(top);
+  const midColor = new THREE.Color(mid);
+  const horizonColor = new THREE.Color(horizon);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -30,8 +28,12 @@ export function createSkyDome() {
     }
     colors.push(tmp.r, tmp.g, tmp.b);
   }
+  return new THREE.Float32BufferAttribute(colors, 3);
+}
 
-  skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+// Create the sky dome with its sun (or moon) and stars. setLook changes the time of day
+export function createSkyDome() {
+  const skyGeo = new THREE.SphereGeometry(180, 24, 16);
   const skyMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     side: THREE.BackSide,
@@ -40,12 +42,36 @@ export function createSkyDome() {
   const sky = new THREE.Mesh(skyGeo, skyMat);
 
   // Warm sun disc
-  const sunGeo = new THREE.IcosahedronGeometry(7.5, 1);
+  const sunGeo = new THREE.IcosahedronGeometry(7.5, 2);
   const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff6c4, fog: false });
   const sun = new THREE.Mesh(sunGeo, sunMat);
-  sun.position.set(58, 72, -88);
   sky.add(sun);
 
+  const rand = mulberry32(1512);
+  const starSpots = [];
+  for (let i = 0; i < 260; i++) {
+    const around = rand() * Math.PI * 2;
+    const up = 0.12 + rand() * 1.3;
+    starSpots.push(
+      Math.cos(around) * Math.cos(up) * 170,
+      Math.sin(up) * 170,
+      Math.sin(around) * Math.cos(up) * 170
+    );
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starSpots, 3));
+  const stars = new THREE.Points(
+    starGeo,
+    new THREE.PointsMaterial({ color: 0xffffff, size: 2.4, sizeAttenuation: false, fog: false })
+  );
+  sky.add(stars);
+
+  sky.userData.setLook = (look) => {
+    skyGeo.setAttribute('color', skyColors(skyGeo.attributes.position, look.sky));
+    sunMat.color.set(look.disc.color);
+    sun.position.set(...look.disc.at);
+    stars.visible = look.stars;
+  };
   return sky;
 }
 
@@ -484,7 +510,8 @@ export function createMountainEnvironment(scene) {
   const rand = mulberry32(4207);
 
   // Sky dome
-  envGroup.add(createSkyDome());
+  const sky = createSkyDome();
+  envGroup.add(sky);
 
   // Undulating alpine valley ground
   const groundGeo = new THREE.PlaneGeometry(240, 240, 38, 38);
@@ -720,6 +747,7 @@ export function createMountainEnvironment(scene) {
   let envElapsed = 0;
   return {
     group: envGroup,
+    setLook: sky.userData.setLook,
     update(dt) {
       envElapsed += dt;
       for (const c of clouds) {

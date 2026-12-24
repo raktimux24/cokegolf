@@ -36,6 +36,13 @@ export function calculateHolePoints(strokes, par) {
   return Math.max(10, 60 - (diff - 2) * 20);
 }
 
+// One star for finishing, two for par, three for beating it
+export function starsFor(strokes, par) {
+  if (!Number.isInteger(strokes) || strokes < 1) return 0;
+  if (strokes < par) return 3;
+  return strokes === par ? 2 : 1;
+}
+
 export function getUtcDateString(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }

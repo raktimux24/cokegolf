@@ -1,6 +1,8 @@
-import { HOLE_BY_ID, calculateHolePoints } from './shared/course-data.js';
+import { HOLE_BY_ID, calculateHolePoints, starsFor } from './shared/course-data.js';
 import { whatsAppLink } from './share.js';
 import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
+import { starRow } from './hole-map.js';
+import { progress } from './progress.js';
 
 export { calculateHolePoints };
 
@@ -33,6 +35,12 @@ function ghostVerdict(rival, strokes, rivalStrokes) {
   return { text: `You tied ${rival}'s ghost`, cls: 'tied' };
 }
 
+function starHint(stars, par) {
+  if (stars === 3) return 'Three stars. Nothing left to win here!';
+  if (stars === 2) return 'Beat par for 3 stars';
+  return `Par ${par} gets you 2 stars`;
+}
+
 function courseRank(totalPoints, holeCount) {
   const avg = holeCount > 0 ? totalPoints / holeCount : 0;
   if (avg >= 300) return 'Alpine Legend';
@@ -59,7 +67,7 @@ function escapeHtml(str) {
 export class GameUI {
   constructor(callbacks) {
     this.cb = callbacks;
-    this.selectedMode = 'championship';
+    this.selectedMode = 'map';
     this.el = {
       hud: document.getElementById('hud'),
       bottomHud: document.getElementById('bottom-hud'),
@@ -67,6 +75,9 @@ export class GameUI {
       modeBadge: document.getElementById('hud-mode-badge'),
       challengeHudPill: document.getElementById('hud-challenge-pill'),
       holeSelect: document.getElementById('hud-hole-select'),
+      btnHoleMap: document.getElementById('btn-hole-map'),
+      holeName: document.getElementById('hud-hole-name'),
+      totalLabel: document.getElementById('hud-total-label'),
       par: document.getElementById('hud-par'),
       strokes: document.getElementById('hud-strokes'),
       total: document.getElementById('hud-total'),
@@ -79,11 +90,15 @@ export class GameUI {
       powerFill: document.getElementById('power-fill'),
       powerPercent: document.getElementById('power-percent'),
       toast: document.getElementById('toast'),
+      cheer: document.getElementById('cheer'),
       titleOverlay: document.getElementById('title-overlay'),
       streakCount: document.getElementById('streak-count'),
       challengeBanner: document.getElementById('challenge-banner'),
       challengeBannerText: document.getElementById('challenge-banner-text'),
       nicknameInput: document.getElementById('input-nickname'),
+      btnModeMap: document.getElementById('btn-mode-map'),
+      mapModeStars: document.getElementById('map-mode-stars'),
+      mapModeDesc: document.getElementById('map-mode-desc'),
       btnModeChampionship: document.getElementById('btn-mode-championship'),
       btnModeDaily: document.getElementById('btn-mode-daily'),
       dailyResetTag: document.getElementById('daily-reset-tag'),
@@ -92,6 +107,9 @@ export class GameUI {
       completeOverlay: document.getElementById('hole-complete-overlay'),
       completeBadge: document.getElementById('complete-badge'),
       completeTitle: document.getElementById('complete-hole-title'),
+      completeStars: document.getElementById('complete-stars'),
+      completeStarHint: document.getElementById('complete-star-hint'),
+      btnReplayHole: document.getElementById('btn-replay-hole'),
       completeStrokes: document.getElementById('complete-strokes'),
       completePar: document.getElementById('complete-par'),
       completeDiff: document.getElementById('complete-diff'),
@@ -138,6 +156,12 @@ export class GameUI {
       }
       if (clean.length >= 3) saveStoredNickname(clean);
     });
+
+    this.el.btnModeMap.addEventListener('click', () => this.setMode('map'));
+    this.el.btnHoleMap.addEventListener('click', () => this.cb.onOpenMap());
+    this.el.btnReplayHole.addEventListener('click', () => this.cb.onReplayHole());
+    this.refreshMapCard();
+    this.updateStartLabel();
 
     this.el.btnModeChampionship.addEventListener('click', () => this.setMode('championship'));
     this.el.btnModeDaily.addEventListener('click', () => this.setMode('daily'));
@@ -205,7 +229,8 @@ export class GameUI {
   }
 
   setMode(mode) {
-    this.selectedMode = mode === 'daily' ? 'daily' : 'championship';
+    this.selectedMode = ['map', 'daily'].includes(mode) ? mode : 'championship';
+    this.el.btnModeMap.classList.toggle('active', this.selectedMode === 'map');
     this.el.btnModeChampionship.classList.toggle('active', this.selectedMode === 'championship');
     this.el.btnModeDaily.classList.toggle('active', this.selectedMode === 'daily');
     this.updateStartLabel();
@@ -213,7 +238,9 @@ export class GameUI {
   }
 
   updateStartLabel() {
-    this.el.btnStartLabel.textContent = this.holeChallenge
+    this.el.btnStartLabel.textContent = this.selectedMode === 'map'
+      ? 'Open the Map'
+      : this.holeChallenge
       ? 'Race the Ghost'
       : this.selectedMode === 'daily'
       ? 'Start Daily Sprint'
@@ -225,6 +252,17 @@ export class GameUI {
     this.el.btnStart.disabled = loading;
     if (loading) this.el.btnStartLabel.textContent = 'Fetching the ghost…';
     else this.updateStartLabel();
+  }
+
+  refreshMapCard() {
+    const total = HOLE_BY_ID.size;
+    const next = HOLE_BY_ID.get(progress.nextId);
+    this.el.mapModeStars.textContent = `${progress.starCount} / ${total * 3}`;
+    this.el.mapModeDesc.textContent = !next
+      ? 'You finished every hole. Go back for the stars you missed.'
+      : next.id === 1
+      ? 'Finish a hole to open the next one. Win up to 3 stars on each.'
+      : `Next up: hole ${next.id}, ${next.name}.`;
   }
 
   setStreak(count) {
@@ -277,7 +315,16 @@ export class GameUI {
     this.el.scorecardOverlay.classList.add('hidden');
     this.el.leaderboardOverlay.classList.add('hidden');
     this.el.confirmLeaveOverlay.classList.add('hidden');
+    this.hideCheer();
+    this.refreshMapCard();
     this.el.titleOverlay.classList.remove('hidden');
+  }
+
+  // The map covers the whole screen, so everything under it goes away
+  hideForMap() {
+    for (const el of [this.el.titleOverlay, this.el.completeOverlay, this.el.hud, this.el.bottomHud, this.el.cheer]) {
+      el.classList.add('hidden');
+    }
   }
 
   // Tells the player their ghost was beaten. others counts the further players who did it too
@@ -320,6 +367,7 @@ export class GameUI {
   }
 
   showPlaying(mode) {
+    this.hideCheer();
     this.el.titleOverlay.classList.add('hidden');
     this.el.completeOverlay.classList.add('hidden');
     this.el.scorecardOverlay.classList.add('hidden');
@@ -327,6 +375,9 @@ export class GameUI {
     this.el.hud.classList.remove('hidden');
     this.el.bottomHud.classList.remove('hidden');
     this.el.modeBadge.classList.toggle('hidden', mode !== 'daily');
+    this.el.holeSelect.classList.toggle('hidden', mode === 'map');
+    this.el.btnHoleMap.classList.toggle('hidden', mode !== 'map');
+    this.el.totalLabel.textContent = mode === 'map' ? 'BEST' : 'POINTS';
   }
 
   populateHoleSelect(holes) {
@@ -370,6 +421,21 @@ export class GameUI {
     this.el.total.textContent = totalPoints.toLocaleString();
   }
 
+  // On the map each hole stands alone, so the score to look at is the player's best on it
+  showBestInHud(hole, best) {
+    this.el.holeName.textContent = hole.name;
+    this.el.total.textContent = best ? String(best) : '–';
+  }
+
+  showCheer(text) {
+    this.el.cheer.textContent = text;
+    this.el.cheer.classList.remove('hidden');
+  }
+
+  hideCheer() {
+    this.el.cheer.classList.add('hidden');
+  }
+
   setPower(power01, visible) {
     this.el.powerPanel.classList.toggle('hidden', !visible);
     if (visible) {
@@ -388,7 +454,14 @@ export class GameUI {
     }, 2200);
   }
 
-  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes }) {
+  // onMap has the label of the button that leads back to the hole map, when playing from there
+  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes, onMap }) {
+    this.hideCheer();
+    const stars = starsFor(strokes, hole.par);
+    this.el.completeStars.innerHTML = starRow(stars);
+    this.el.completeStars.setAttribute('aria-label', `${stars} of 3 stars`);
+    this.el.completeStarHint.textContent = starHint(stars, hole.par);
+    this.el.btnReplayHole.classList.toggle('hidden', !onMap);
     const { label, cls } = scoreCallout(strokes, hole.par);
     const pts = calculateHolePoints(strokes, hole.par);
     this.el.completeBadge.textContent = label;
@@ -397,7 +470,7 @@ export class GameUI {
     this.el.completeStrokes.textContent = String(strokes);
     this.el.completePar.textContent = String(hole.par);
     this.el.completeDiff.textContent = `+${pts}`;
-    this.el.btnNextLabel.textContent = isLastHole ? 'View Scorecard' : 'Next Hole';
+    this.el.btnNextLabel.textContent = onMap || (isLastHole ? 'View Scorecard' : 'Next Hole');
 
     const verdict = rivalStrokes ? ghostVerdict(rival, strokes, rivalStrokes) : null;
     this.el.completeVerdict.textContent = verdict?.text || '';
