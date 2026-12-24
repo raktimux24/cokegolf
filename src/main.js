@@ -20,8 +20,8 @@ import {
   rememberMyGhost,
   saveLocalPbGhost,
   saveSharedGhost,
-  submitRun,
 } from './api.js';
+import { onLateSave, RoundSaver, sendUnsavedRounds } from './round-saver.js';
 import {
   buildHoleShareText,
   buildRoundShareText,
@@ -178,7 +178,7 @@ let currentHoleIdx = 0;
 let activeHoleMesh = null;
 let strokes = 0;
 let scores = [];
-let holeKeyframes = [];
+let roundSaver = null; // Puts the round on the leaderboard after every hole
 let lastRoundSummary = null;
 let lastLbMode = 'championship';
 let pendingLeaveTarget = null; // null | 'title' | 'championship' | 'daily'
@@ -187,8 +187,12 @@ let serverOnline = false; // Challenge links need the server, which previews run
 let ghostNews = null; // The win over the player's ghost they're being told about
 let holeShare = null; // The ghost of the hole just finished, ready to share
 
+function hasFinishedHole() {
+  return scores.some((s) => typeof s === 'number');
+}
+
 function hasActiveProgress() {
-  return scores.some((s) => typeof s === 'number') || strokes > 0 || physics.moving;
+  return hasFinishedHole() || strokes > 0 || physics.moving;
 }
 
 function clearActiveChallenge() {
@@ -292,8 +296,13 @@ function startGameSession(mode, nickname) {
 
   const track = sound.startNewGameMusic();
   scores = [];
-  holeKeyframes = [];
   lastRoundSummary = null;
+  roundSaver = new RoundSaver({
+    nickname: playerNickname,
+    mode: gameMode,
+    dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
+    beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
+  });
   // A one-hole challenge starts on that hole; the rest of the round follows
   const challengeIdx = holes.findIndex((h) => h.id === activeChallenge?.holeId);
   loadHole(Math.max(0, challengeIdx));
@@ -307,17 +316,6 @@ async function finishRoundAndSubmit(failedHoleIdx = -1) {
   gameState = 'scorecard';
   const summary = ui.showScorecard(holes, scores, gameMode, failedHoleIdx);
 
-  const holeResults = [];
-  holes.forEach((h, i) => {
-    if (typeof scores[i] === 'number') {
-      holeResults.push({
-        holeId: h.id,
-        strokes: scores[i],
-        keyframes: holeKeyframes[i] || null,
-      });
-    }
-  });
-
   lastRoundSummary = {
     nickname: playerNickname,
     mode: gameMode,
@@ -330,29 +328,22 @@ async function finishRoundAndSubmit(failedHoleIdx = -1) {
     runId: null,
   };
   const round = lastRoundSummary;
-  if (holeResults.length === 0) {
+  if (!hasFinishedHole()) {
     ui.setScorecardNotRanked();
     ui.setRoundShare(buildRoundShareText(round));
     return;
   }
   ui.setRoundShare(null); // Wait for the link, so nobody shares a round without its ghost
 
-  const res = await submitRun({
-    nickname: playerNickname,
-    mode: gameMode,
-    dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
-    endedReason: failedHoleIdx >= 0 ? 'water' : 'completed',
-    holeResults,
-    beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
-  });
-  if (res.ok) rememberMyGhost(res.runId);
+  const saver = roundSaver;
+  const res = await saver.finish(failedHoleIdx >= 0 ? 'water' : 'completed');
 
   if (lastRoundSummary !== round) return; // Already playing again
+  round.runId = saver.runId; // Holes saved earlier can be raced even if this last save failed
   if (res.ok) {
-    round.runId = res.runId;
-    ui.setScorecardRankResult(res.rank, gameMode, false);
+    ui.setScorecardRankResult(res.rank, gameMode);
   } else {
-    ui.setScorecardRankResult(null, gameMode, true);
+    ui.setScorecardNotSaved(res.off);
   }
   ui.setRoundShare(buildRoundShareText(round));
 }
@@ -546,7 +537,7 @@ const ui = new GameUI({
   onRequestMenu() {
     if (gameState === 'playing' && hasActiveProgress()) {
       pendingLeaveTarget = 'title';
-      ui.showConfirmLeave(true);
+      ui.showConfirmLeave(true, hasFinishedHole());
       return;
     }
     performReturnToMenu();
@@ -560,7 +551,7 @@ const ui = new GameUI({
     if (gameState === 'playing' && hasActiveProgress()) {
       pendingLeaveTarget = targetMode;
       ui.hideLeaderboard();
-      ui.showConfirmLeave(true);
+      ui.showConfirmLeave(true, hasFinishedHole());
       return;
     }
     performLeaveToMode(targetMode);
@@ -727,6 +718,15 @@ async function catchUp() {
   ui.showGhostNews(ghostNews, rivals.size - 1, canRaceBack(ghostNews));
 }
 
+window.addEventListener('online', () => sendUnsavedRounds());
+
+onLateSave((saveKey, res) => {
+  if (gameState !== 'scorecard' || roundSaver?.saveKey !== saveKey) return;
+  lastRoundSummary.runId = res.runId;
+  ui.setScorecardRankResult(res.rank, gameMode);
+  ui.setRoundShare(buildRoundShareText(lastRoundSummary));
+});
+
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) catchUp();
 });
@@ -737,6 +737,7 @@ document.addEventListener('visibilitychange', () => {
     ui.setChallengeLoading(true);
     setTimeout(() => ui.setChallengeLoading(false), 6000); // Never lock anyone out on a bad connection
   }
+  sendUnsavedRounds();
   await loadDailyInfo();
   if (challengeParam) {
     const challenge = await fetchChallengeRun(challengeParam);
@@ -1091,7 +1092,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyH' && (gameState === 'playing' || gameState === 'scorecard')) {
     if (gameState === 'playing' && hasActiveProgress()) {
       pendingLeaveTarget = 'title';
-      ui.showConfirmLeave(true);
+      ui.showConfirmLeave(true, hasFinishedHole());
     } else {
       performReturnToMenu();
     }
@@ -1216,7 +1217,7 @@ function animate() {
         y: physics.pos.y,
         z: hole.cup.z,
       });
-      holeKeyframes[currentHoleIdx] = recordedFrames;
+      roundSaver.addHole(hole.id, strokes, recordedFrames);
       const holePts = calculateHolePoints(strokes, hole.par);
       saveLocalPbGhost(hole.id, {
         strokes,

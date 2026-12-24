@@ -9,8 +9,12 @@ import {
 
 const MAX_GHOST_KEYFRAMES = 450;
 const RATE_LIMIT_WINDOW_SEC = 3600;
-const RATE_LIMIT_MAX_RUNS = 60; // The Daily invites quick retries
+const RATE_LIMIT_MAX_RUNS = 200; // Phones on one mobile network can share an address
+const RATE_LIMIT_MAX_SAVES = 1500; // Every finished hole of every round
 const RATE_LIMIT_MAX_SHARES = 90;
+// Marks a round still being played, or left early. The database only allows 'completed', 'water' and
+// 'oob' here, and 'oob' is free because leaving the course no longer ends a round
+const UNFINISHED = 'oob';
 const MAX_WATCHED_GHOSTS = 50;
 const ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/;
 
@@ -265,6 +269,11 @@ async function recordGhostWin(env, beatenId, findWin) {
   try {
     const win = await findWin(beatenId);
     if (!win) return;
+    // A round that's already ahead only gets its score raised, so its owner is told once
+    const { meta } = await env.DB.prepare('UPDATE ghost_wins SET score = ? WHERE ghost_id = ? AND winner_id = ?')
+      .bind(win.score, beatenId, win.winnerId)
+      .run();
+    if (meta?.changes) return;
     await env.DB.prepare(
       `INSERT INTO ghost_wins (ghost_id, hole_id, winner_id, nickname, score, ghost_score, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -379,6 +388,15 @@ async function handlePostHoleGhost(request, env) {
   return jsonResponse({ ok: true, id });
 }
 
+// A round's public ID comes from the secret save key on the player's device, so only that device can
+// add to the round. The key itself is never stored
+async function runIdFromSaveKey(saveKey) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`round:${saveKey}`));
+  return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Called after every finished hole and at the end of the round. With a save key, each call updates
+// the same leaderboard entry; pages from before save keys send the whole round once, without one
 async function handlePostRun(request, env) {
   let body;
   try {
@@ -397,17 +415,31 @@ async function handlePostRun(request, env) {
     return jsonResponse({ error: 'Invalid game mode' }, 400);
   }
 
-  const endedReason = ['completed', 'water', 'oob'].includes(body?.endedReason)
-    ? body.endedReason
-    : null;
+  const saveKey = body?.saveKey;
+  if (saveKey !== undefined && !/^[a-f0-9]{32}$/.test(String(saveKey))) {
+    return jsonResponse({ error: 'Invalid save key' }, 400);
+  }
+
+  const endedReason = { completed: 'completed', water: 'water', oob: 'oob', playing: UNFINISHED }[body?.endedReason];
   if (!endedReason) {
     return jsonResponse({ error: 'Invalid endedReason' }, 400);
+  }
+
+  const runId = saveKey
+    ? await runIdFromSaveKey(saveKey)
+    : crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  const existing = saveKey
+    ? await env.DB.prepare('SELECT mode, daily_date FROM runs WHERE id = ?').bind(runId).first()
+    : null;
+  if (existing && existing.mode !== mode) {
+    return jsonResponse({ error: 'Round is in another mode' }, 400);
   }
 
   let dailyDate = '';
   let allowedDailyIds = null;
   if (mode === 'daily') {
-    dailyDate = acceptedDailyDate(body?.dailyDate);
+    // A round that started before midnight can still be finished
+    dailyDate = existing ? existing.daily_date : acceptedDailyDate(body?.dailyDate);
     if (dailyDate === null) {
       return jsonResponse({ error: 'Daily challenge date expired' }, 400);
     }
@@ -418,8 +450,8 @@ async function handlePostRun(request, env) {
   if (!holeResults) {
     return jsonResponse({ error: 'holeResults must be an array' }, 400);
   }
-  if (holeResults.length === 0 && endedReason === 'completed') {
-    return jsonResponse({ error: 'Cannot complete run with zero holes' }, 400);
+  if (holeResults.length === 0 && (endedReason === 'completed' || saveKey)) {
+    return jsonResponse({ error: 'Cannot save a run with zero holes' }, 400);
   }
   const maxHoles = mode === 'daily' ? 3 : 15;
   if (holeResults.length > maxHoles) {
@@ -427,7 +459,9 @@ async function handlePostRun(request, env) {
   }
 
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  const allowed = await checkRateLimit(env.DB, ip, RATE_LIMIT_MAX_RUNS);
+  const allowed = existing
+    ? await checkRateLimit(env.DB, `save:${ip}`, RATE_LIMIT_MAX_SAVES)
+    : await checkRateLimit(env.DB, ip, RATE_LIMIT_MAX_RUNS);
   if (!allowed) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
@@ -477,13 +511,20 @@ async function handlePostRun(request, env) {
     return jsonResponse({ error: 'Incomplete hole count for completed run' }, 400);
   }
 
-  const runId = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   const nowIso = new Date().toISOString();
 
+  // On a repeat save, a round only grows, and nothing changes once it has ended
   const statements = [
     env.DB.prepare(
       `INSERT INTO runs (id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, holes_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET
+         holes_completed = excluded.holes_completed,
+         total_strokes = excluded.total_strokes,
+         total_points = excluded.total_points,
+         ended_reason = excluded.ended_reason,
+         holes_json = excluded.holes_json
+       WHERE runs.ended_reason = '${UNFINISHED}' AND excluded.holes_completed >= runs.holes_completed`
     ).bind(
       runId,
       nickname,
@@ -502,7 +543,8 @@ async function handlePostRun(request, env) {
     statements.push(
       env.DB.prepare(
         `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+         WHERE NOT EXISTS (SELECT 1 FROM hole_ghosts WHERE run_id = ?1 AND hole_id = ?4)`
       ).bind(
         runId,
         mode,
@@ -595,7 +637,7 @@ export default {
     if (url.pathname.startsWith('/api/')) {
       // Branch previews have no database, so test rounds never reach the live leaderboard
       if (!env.DB) {
-        return jsonResponse({ error: 'Leaderboard is off in previews' }, 503);
+        return jsonResponse({ error: 'Leaderboard is off in previews', off: true }, 503);
       }
       try {
         if (request.method === 'GET' && url.pathname === '/api/daily') {
