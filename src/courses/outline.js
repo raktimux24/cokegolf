@@ -90,3 +90,16 @@ export function distanceToEdge(a, b, x, z) {
   const t = lenSq ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
   return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
 }
+
+// A round shape on a lane that comes in from the tee. radius gets an angle from -270 to 90 and says how far
+// the edge is from the middle there; the lane is 2 * neck wide and starts at endZ
+export function onStem(cx, cz, radius, neck, endZ, steps = 60) {
+  let half = 1;
+  while (half < 60 && Math.sin(half * RAD) * radius(90 - half) < neck) half += 0.25;
+  const round = Array.from({ length: steps + 1 }, (_, i) => {
+    const a = 90 - half - ((360 - 2 * half) * i) / steps;
+    const r = radius(a);
+    return { x: cx + Math.cos(a * RAD) * r, z: cz + Math.sin(a * RAD) * r };
+  });
+  return loopOf([{ x: cx - neck, z: round[0].z }, { x: cx - neck, z: endZ }, { x: cx + neck, z: endZ }, { x: cx + neck, z: round[0].z }], round);
+}

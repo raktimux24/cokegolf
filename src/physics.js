@@ -111,6 +111,10 @@ export class GolfPhysics {
   followGround(surf, subDt, events) {
     const ground = surf.height + BALL_RADIUS;
     if (!this.flying) {
+      if (ground - this.pos.y > LEDGE_CATCH) {
+        this.hitLedge(subDt);
+        return;
+      }
       const freeFall = this.pos.y + this.vel.y * subDt;
       if (ground < freeFall - EDGE_DROP) {
         this.flying = true;
@@ -127,11 +131,7 @@ export class GolfPhysics {
     this.pos.y += this.vel.y * subDt;
     if (this.pos.y > ground || surf.type === 'water' || surf.type === 'oob') return;
     if (ground - this.pos.y > LEDGE_CATCH) {
-      // Too low: the ball hits the face of the ledge and drops
-      this.pos.x -= this.vel.x * subDt;
-      this.pos.z -= this.vel.z * subDt;
-      this.vel.x *= -0.25;
-      this.vel.z *= -0.25;
+      this.hitLedge(subDt); // Too low, so the ball drops
       return;
     }
     const impact = -this.vel.y;
@@ -142,6 +142,27 @@ export class GolfPhysics {
       events.landed = true;
       events.bounceSpeed = Math.max(events.bounceSpeed, impact);
     }
+  }
+
+  // The ball meets the face of a ledge and bounces back a little
+  hitLedge(subDt) {
+    this.pos.x -= this.vel.x * subDt;
+    this.pos.z -= this.vel.z * subDt;
+    this.vel.x *= -0.25;
+    this.vel.z *= -0.25;
+  }
+
+  // Something on the move has reached the resting ball, and takes it along
+  isTouchedByMover({ circles, movingBoxes }) {
+    const { x, z } = this.pos;
+    return (
+      circles.some((c) => (c.vx || c.vz) && Math.hypot(x - c.x, z - c.z) < c.r + BALL_RADIUS) ||
+      movingBoxes.some(
+        (b) =>
+          (b.vx || b.vz) &&
+          Math.hypot(Math.max(0, Math.abs(x - b.x) - b.halfW), Math.max(0, Math.abs(z - b.z) - b.halfD)) < BALL_RADIUS
+      )
+    );
   }
 
   // Loose stones slide when the ball knocks them, and off each other and the rails
@@ -265,13 +286,15 @@ export class GolfPhysics {
       // a = g_vec - (g_vec . n) * n  => ax = g * ny * nx, az = g * ny * nz
       const n = surf.normal;
       const grip = this.flying ? 0 : GRAVITY;
-      const ax = grip * n.y * n.x;
-      const az = grip * n.y * n.z;
+      const push = this.flying ? null : surf.push; // Ground that moves the ball: a current, wind, a turntable
+      const ax = grip * n.y * n.x + (push?.x ?? 0);
+      const az = grip * n.y * n.z + (push?.z ?? 0);
       const slopeMag = Math.hypot(ax, az);
 
       if (!this.moving && !this.stalled && slopeMag > 0.35) {
         this.moving = true;
       }
+      if (!this.moving && hole.ledges && this.isTouchedByMover(hole)) this.moving = true;
 
       if (!this.moving) {
         this.pos.y = surf.height + BALL_RADIUS;
@@ -351,7 +374,7 @@ export class GolfPhysics {
             const nz = dz / dist;
             this.pos.x = c.x + nx * minDist;
             this.pos.z = c.z + nz * minDist;
-            const vn = this.vel.x * nx + this.vel.z * nz;
+            const vn = (this.vel.x - (c.vx || 0)) * nx + (this.vel.z - (c.vz || 0)) * nz;
             if (vn < 0) {
               const impact = -vn;
               const rest = c.restitution ?? 0.85;

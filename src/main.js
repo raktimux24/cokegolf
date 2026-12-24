@@ -40,7 +40,6 @@ import { cheerFor } from './cheers.js';
 import { BallLooks } from './looks/ball-looks.js';
 import { Celebrations } from './looks/celebrations.js';
 import { LookPicker } from './looks/look-picker.js';
-import { isTryout, showTryout } from './tryout.js';
 import { lookIcon } from './looks/icons.js';
 import {
   MAX_HOLE_STROKES,
@@ -215,7 +214,6 @@ let splashTimer = null; // Set while the ball is lost in the water, until it's b
 let serverOnline = false; // Challenge links need the server, which previews run without
 let ghostNews = null; // The win over the player's ghost they're being told about
 let openedHoleId = null; // The hole on the map that finishing this one has opened
-let tryingOut = false; // Playing a hole picked from the list of new ones (?tryout)
 let banked = false; // The last shot has hit a wall on its way
 let holeShare = null; // The ghost of the hole just finished, ready to share
 
@@ -240,7 +238,6 @@ function clearActiveChallenge() {
 }
 
 function performReturnToMenu() {
-  tryingOut = false;
   pendingLeaveTarget = null;
   clearSplash();
   cancelAim();
@@ -338,7 +335,8 @@ function openMap(holeId) {
 }
 
 // Opens the map, or goes straight to one hole. That hole may not be on this player's own map
-function startOnMap(nickname, holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null) {
+function startOnMap(nickname) {
+  const holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null;
   playerNickname = nickname;
   gameMode = 'map';
   holes = [...allHoles];
@@ -365,12 +363,10 @@ function playFromMap(holeId) {
 }
 
 function leaveMapHole() {
-  if (tryingOut) performReturnToMenu();
-  else openMap(openedHoleId ?? holes[currentHoleIdx].id);
+  openMap(openedHoleId ?? holes[currentHoleIdx].id);
 }
 
 function mapButtonLabel() {
-  if (tryingOut) return 'Back to the New Holes';
   if (!openedHoleId) return 'Back to the Map';
   const { number } = allHoles.find((h) => h.id === openedHoleId);
   const world = worldOf(number);
@@ -792,17 +788,6 @@ function updateHud() {
   if (gameMode === 'map') {
     ui.showBestInHud(hole, progress.bestOn(hole.id), progress.isOnPath(hole.id) ? progress.path.length : null);
   }
-}
-
-if (isTryout) {
-  showTryout((holeId) => {
-    const nick = ui.getValidNickname();
-    if (!nick) return;
-    lookPicker.close();
-    clearActiveChallenge();
-    tryingOut = true;
-    startOnMap(nick, holeId);
-  });
 }
 
 // Initialize Daily Sprint info, Streak badge, ?challenge=<id> URL param, and load Hole 1 backdrop

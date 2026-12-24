@@ -219,7 +219,9 @@ function curlingStone({ r, color }) {
 //   areas     the ground, as { loop, islands, isOpen(x, z), pattern(x, z) }. isOpen leaves the rail out on
 //             that stretch of the edge. An area with `built: true` is only for rolling on; decorate draws it
 //   heightAt  the height of the ground
-//   patches   stretches of other ground, as { type, friction, covers(x, z) }
+//   terraced  true when the ground is flat steps, one above the other
+//   patches   stretches of other ground, as { type, friction, covers(x, z), push(x, z) }. push is how hard
+//             the ground moves the ball along, as { x, z }
 //   hazard    what lies outside the areas: { type: 'water' | 'oob', height }
 //   cliff     rock bands for the sides (see buildBank)
 //   curbs     more walls, as { x1, z1, x2, z2 }, for what decorate draws
@@ -232,6 +234,7 @@ export function makeHole({
   camera,
   areas,
   heightAt,
+  terraced = false,
   friction = 0.55,
   patches = [],
   hazard = () => ({ type: 'oob', height: -0.35 }),
@@ -258,7 +261,7 @@ export function makeHole({
   const slide = stones?.map((s) => ({ ...s, vx: 0, vz: 0 }));
 
   function normalAt(x, z) {
-    if (!heightAt) return FLAT;
+    if (!heightAt || terraced) return FLAT;
     const e = 0.03;
     const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
     const dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
@@ -293,6 +296,7 @@ export function makeHole({
         normal: normalAt(x, z),
         type: patch?.type || 'fairway',
         friction: patch?.friction ?? friction,
+        push: patch?.push?.(x, z),
       };
     },
     buildMesh() {

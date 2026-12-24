@@ -25,12 +25,36 @@ export const HOLE_DEFS = [
 // Holes that are only on the hole map. `spot` is the place on the path a hole can stand at. A spot with
 // several holes gives each player one of them (see map-mix.js)
 export const MAP_HOLE_DEFS = [
+  { id: 101, name: 'Clover Leaf', par: 3, spot: 1 },
+  { id: 201, name: 'Picnic Blanket', par: 3, spot: 1 },
+  { id: 102, name: 'Butterfly Garden', par: 3, spot: 2 },
+  { id: 202, name: 'Honeycomb', par: 4, spot: 2 },
   { id: 103, name: 'Duck Pond', par: 3, spot: 3 },
   { id: 203, name: 'Rabbit Burrows', par: 3, spot: 3 },
+  { id: 104, name: "Shepherd's Crook", par: 3, spot: 4 },
+  { id: 204, name: 'Carousel', par: 3, spot: 4 },
+  { id: 105, name: 'Babbling Brook', par: 3, spot: 5 },
+  { id: 205, name: 'Hay Maze', par: 4, spot: 5 },
+  { id: 106, name: 'Saguaro', par: 4, spot: 6 },
+  { id: 206, name: 'Mine Cart Crossing', par: 4, spot: 6 },
+  { id: 107, name: 'Sand Dunes', par: 3, spot: 7 },
+  { id: 207, name: 'Oasis', par: 3, spot: 7 },
   { id: 108, name: 'Rattlesnake Bend', par: 4, spot: 8 },
   { id: 208, name: 'Canyon Leap', par: 3, spot: 8 },
+  { id: 109, name: 'Pinball Gulch', par: 4, spot: 9 },
+  { id: 209, name: 'Dust Devil', par: 3, spot: 9 },
+  { id: 110, name: 'Mesa Steps', par: 4, spot: 10 },
+  { id: 210, name: 'Volcano', par: 3, spot: 10 },
+  { id: 111, name: 'Goat Trail', par: 4, spot: 11 },
+  { id: 211, name: 'Ghost Town', par: 4, spot: 11 },
+  { id: 112, name: 'Snowflake', par: 3, spot: 12 },
+  { id: 212, name: 'Ski Slalom', par: 3, spot: 12 },
   { id: 113, name: 'Curling Club', par: 4, spot: 13 },
   { id: 213, name: 'Bobsled Spiral', par: 3, spot: 13 },
+  { id: 114, name: 'Penguin Parade', par: 4, spot: 14 },
+  { id: 214, name: 'Thin Ice', par: 4, spot: 14 },
+  { id: 115, name: 'Ice Castle', par: 5, spot: 15 },
+  { id: 215, name: 'Ski Jump', par: 4, spot: 15 },
 ];
 
 export const MAP_SPOTS = 15;
