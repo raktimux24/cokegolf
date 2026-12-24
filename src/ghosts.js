@@ -5,27 +5,62 @@ import { GhostLook } from './looks/ghost-look.js';
 const SAMPLE_INTERVAL_MS = 75;
 const MAX_SAMPLES = 430;
 
+// Time since a hole's first shot. On the map's holes it only runs while the ball rolls: that's the time
+// their records count, and a ghost raced there waits while the player takes aim. It adds up the steps the
+// ball really made, so a slow phone doesn't cost anyone time
+class HoleClock {
+  constructor() {
+    this.reset();
+  }
+
+  reset(rollingOnly = false) {
+    this.rollingOnly = rollingOnly;
+    this.startedAt = null;
+    this.rolled = 0;
+  }
+
+  start() {
+    this.startedAt ??= performance.now();
+  }
+
+  get running() {
+    return this.startedAt !== null;
+  }
+
+  // Call for every step the ball rolls
+  roll(dt) {
+    if (this.running) this.rolled += dt * 1000;
+  }
+
+  get ms() {
+    if (!this.running) return 0;
+    return this.rollingOnly ? this.rolled : performance.now() - this.startedAt;
+  }
+}
+
+export const holeClock = new HoleClock();
+
 export class GhostRecorder {
   constructor() {
     this.reset();
   }
 
   reset() {
-    this.startedAt = null;
+    this.recording = false;
     this.lastSampleAt = -Infinity;
     this.frames = [];
   }
 
   begin(pos) {
-    if (this.startedAt !== null) return;
-    this.startedAt = performance.now();
+    if (this.recording) return;
+    this.recording = true;
     this.lastSampleAt = 0;
     this.frames = [[0, round3(pos.x), round3(pos.y), round3(pos.z)]];
   }
 
   sample(pos, force = false) {
-    if (this.startedAt === null || this.frames.length >= MAX_SAMPLES) return;
-    const elapsed = Math.max(0, Math.round(performance.now() - this.startedAt));
+    if (!this.recording || this.frames.length >= MAX_SAMPLES) return;
+    const elapsed = Math.max(0, Math.round(holeClock.ms));
     if (!force && elapsed - this.lastSampleAt < SAMPLE_INTERVAL_MS) return;
     this.lastSampleAt = elapsed;
     this.frames.push([elapsed, round3(pos.x), round3(pos.y), round3(pos.z)]);
@@ -162,11 +197,9 @@ export class GhostPlayer {
     this.primaryLook = new GhostLook(scene, this.primary, celebrations);
     scene.add(this.primary.group);
     scene.add(this.pb.group);
-    this.playbackStart = null;
   }
 
   clear() {
-    this.playbackStart = null;
     this.primary.keyframes = null;
     this.primary.group.visible = false;
     this.primaryLook.takeOff();
@@ -175,8 +208,6 @@ export class GhostPlayer {
   }
 
   configure(primaryGhost, pbGhost, primaryLabel = null) {
-    this.playbackStart = null;
-
     const applyActor = (actor, ghost, labelText) => {
       if (!ghost || !Array.isArray(ghost.keyframes) || ghost.keyframes.length < 2) {
         actor.keyframes = null;
@@ -202,26 +233,20 @@ export class GhostPlayer {
     applyActor(this.pb, pbGhost, pbGhost ? `PB (${pbGhost.strokes})` : 'PB');
   }
 
-  startPlayback() {
-    if (this.playbackStart === null) {
-      this.playbackStart = performance.now();
-    }
-  }
-
   // Runs in every state, so a trail fades out instead of freezing when the hole ends
   updateLook(dt) {
     this.primaryLook.update(dt);
   }
 
   update() {
-    const elapsedMs = this.playbackStart === null ? 0 : performance.now() - this.playbackStart;
+    const elapsedMs = holeClock.ms;
 
     for (const actor of [this.primary, this.pb]) {
       if (!actor.keyframes || !actor.group.visible) continue;
       const sample = sampleKeyframes(actor.keyframes, elapsedMs);
       if (!sample) continue;
       actor.group.position.set(sample.x, sample.y, sample.z);
-      if (this.playbackStart === null) {
+      if (!holeClock.running) {
         actor.mat.opacity = 0.36;
         actor.ringMat.opacity = 0.45;
       } else if (sample.done) {

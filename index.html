@@ -259,11 +259,25 @@
           <span id="complete-par" class="c-val">2</span>
         </div>
         <div class="complete-stat">
-          <span class="c-label">POINTS</span>
+          <span id="complete-last-label" class="c-label">POINTS</span>
           <span id="complete-diff" class="c-val">+200</span>
         </div>
       </div>
       <p id="complete-verdict" class="complete-verdict hidden"></p>
+      <div id="complete-records" class="complete-records hidden">
+        <div class="record-top">
+          <p id="record-place" class="record-place" aria-live="polite"></p>
+          <button id="btn-hole-records" class="record-all" type="button">See all</button>
+        </div>
+        <ol id="record-rows" class="record-rows"></ol>
+        <form id="record-name-form" class="record-name hidden">
+          <label for="record-name-input">What name should go up?</label>
+          <div>
+            <input id="record-name-input" class="handle-input" type="text" maxlength="12" minlength="3" placeholder="Your name" spellcheck="false" autocomplete="nickname" />
+            <button class="secondary-btn" type="submit">Save</button>
+          </div>
+        </form>
+      </div>
       <div class="hole-share">
         <p id="hole-share-prompt" class="hole-share-prompt">Dare a friend to beat your ghost</p>
         <div class="hole-share-row">
@@ -320,6 +334,7 @@
         <h2 id="map-hole-title" class="map-hole-title"></h2>
         <div id="map-hole-stars" class="map-hole-stars" role="img"></div>
         <p id="map-hole-detail" class="map-hole-detail"></p>
+        <button id="btn-map-record" class="map-record hidden" type="button"></button>
       </div>
       <button id="btn-map-play" class="primary-btn" type="button"><span id="btn-map-play-label">Play</span></button>
     </div>
@@ -410,7 +425,7 @@
       <div class="lb-top-row">
         <div>
           <div class="scorecard-brand">BEAT MY PUTT WORLD STANDINGS</div>
-          <h2 class="lb-title">Leaderboard</h2>
+          <h2 id="lb-title" class="lb-title">Leaderboard</h2>
         </div>
         <button id="btn-close-leaderboard" class="icon-btn" aria-label="Close Leaderboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -420,7 +435,7 @@
         </button>
       </div>
 
-      <div class="lb-tabs">
+      <div id="lb-tabs" class="lb-tabs">
         <button id="btn-lb-championship" class="lb-tab active" type="button">15-Hole Championship</button>
         <button id="btn-lb-daily" class="lb-tab" type="button">Daily 3-Hole Sprint</button>
       </div>
@@ -430,20 +445,13 @@
       <div class="lb-table-wrap">
         <table class="scorecard-table lb-table">
           <thead>
-            <tr>
-              <th>#</th>
-              <th>Player</th>
-              <th>Holes</th>
-              <th>Strokes</th>
-              <th>Points</th>
-              <th>Ghost</th>
-            </tr>
+            <tr id="lb-head"></tr>
           </thead>
           <tbody id="lb-body"></tbody>
         </table>
       </div>
 
-      <div class="lb-footer">
+      <div id="lb-footer" class="lb-footer">
         <button id="btn-lb-play-mode" class="primary-btn" type="button">
           <span id="btn-lb-play-label">Play Championship</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">

@@ -6,6 +6,7 @@ import {
   getDailySprintHoleIds,
   getSecondsUntilNextUtcMidnight,
   getUtcDateString,
+  isMapHole,
 } from './shared/course-data.js';
 import { lookCode, parseLook } from './shared/looks.js';
 
@@ -17,7 +18,15 @@ const RATE_LIMIT_MAX_SHARES = 90;
 // Marks a round still being played, or left early. The database only allows 'completed', 'water' and
 // 'oob' here, and 'oob' is free because leaving the course no longer ends a round
 const UNFINISHED = 'oob';
-const MAX_WATCHED_GHOSTS = 50;
+const MAX_WATCHED_GHOSTS = 80; // A database query takes at most 100 values
+const MAX_RECORD_HOLES = 80;
+const RATE_LIMIT_MAX_RECORDS = 1500;
+// Records on the map's holes live beside the ghosts, with this in place of a day. The index on that table
+// already has them in the right order, and every record can be raced like any other ghost
+const RECORD = 'record';
+const RECORDS_SHOWN = 25;
+const MIN_ROLL_MS = 200; // No hole can be reached sooner
+const SAVE_KEY_PATTERN = /^[a-f0-9]{32}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/;
 
 function jsonResponse(data, status = 200) {
@@ -230,7 +239,7 @@ async function handleGetChallenge(env, runId) {
 // A ghost shared straight after one hole has no finished round behind it
 async function getHoleChallenge(env, runId) {
   const ghost = await env.DB.prepare(
-    `SELECT nickname, mode, daily_date, hole_id, strokes, points, created_at
+    `SELECT nickname, mode, daily_date, hole_id, strokes, points, duration_ms, created_at
      FROM hole_ghosts WHERE run_id = ? LIMIT 1`
   )
     .bind(runId)
@@ -244,9 +253,10 @@ async function getHoleChallenge(env, runId) {
     id: runId,
     nickname: ghost.nickname,
     mode: ghost.mode,
-    dailyDate: ghost.daily_date,
+    dailyDate: ghost.daily_date === RECORD ? '' : ghost.daily_date,
     holeId: ghost.hole_id,
     strokes: ghost.strokes,
+    durationMs: ghost.duration_ms,
     totalPoints: ghost.points,
     createdAt: ghost.created_at,
   });
@@ -313,9 +323,10 @@ async function handleGetGhostWins(env, url) {
   if (ids.length === 0) return jsonResponse({ wins: [] });
 
   const { results } = await env.DB.prepare(
-    `SELECT w.id, w.ghost_id, w.hole_id, w.winner_id, w.nickname, w.score, w.ghost_score,
-            r.mode, r.daily_date
+    `SELECT w.id, w.ghost_id, w.hole_id, w.winner_id, COALESCE(g.nickname, w.nickname) AS nickname, w.score, w.ghost_score,
+            r.mode, r.daily_date, g.duration_ms AS record_ms
      FROM ghost_wins w LEFT JOIN runs r ON r.id = w.winner_id
+     LEFT JOIN hole_ghosts g ON g.run_id = w.winner_id AND g.hole_id = w.hole_id AND g.daily_date = '${RECORD}'
      WHERE w.ghost_id IN (${ids.map(() => '?').join(', ')}) AND w.id > ?
      ORDER BY w.id DESC
      LIMIT 25`
@@ -333,6 +344,7 @@ async function handleGetGhostWins(env, url) {
       score: w.score,
       ghostScore: w.ghost_score,
       dailyDate: w.mode === 'daily' ? w.daily_date : '',
+      recordMs: w.record_ms || null, // Only when it was a hole's record that got beaten
     })),
   });
 }
@@ -395,9 +407,9 @@ async function handlePostHoleGhost(request, env) {
 
   await recordGhostWin(env, body?.beat, async (beatenId) => {
     const beaten = await env.DB.prepare(
-      'SELECT strokes FROM hole_ghosts WHERE run_id = ? AND hole_id = ? LIMIT 1'
+      'SELECT strokes FROM hole_ghosts WHERE run_id = ? AND hole_id = ? AND daily_date <> ? LIMIT 1'
     )
-      .bind(beatenId, def.id)
+      .bind(beatenId, def.id, RECORD) // Whoever loses a record hears about it from saveRecord
       .first();
     return (
       beaten &&
@@ -409,9 +421,203 @@ async function handlePostHoleGhost(request, env) {
 
 // A round's public ID comes from the secret save key on the player's device, so only that device can
 // add to the round. The key itself is never stored
-async function runIdFromSaveKey(saveKey) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`round:${saveKey}`));
+function runIdFromSaveKey(saveKey) {
+  return publicId(`round:${saveKey}`);
+}
+
+async function publicId(secret) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------- Records on the Map ----------------
+// One per player and hole: the ID comes from the secret key on the player's device, so only that device
+// can better it, and playing a hole again never adds a second line to the list
+function recordId(playerKey, holeId) {
+  return publicId(`record:${playerKey}:${holeId}`);
+}
+
+const RECORD_ORDER = 'points DESC, strokes ASC, duration_ms ASC, created_at ASC, id ASC';
+
+// The best records on a hole, how many there are, and where one of them stands
+async function recordsOn(env, holeId, id) {
+  const where = `mode = 'championship' AND daily_date = '${RECORD}' AND hole_id = ?`;
+  const [top, count, mine] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT run_id, nickname, strokes, duration_ms FROM hole_ghosts WHERE ${where} ORDER BY ${RECORD_ORDER} LIMIT ${RECORDS_SHOWN}`
+    ).bind(holeId),
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM hole_ghosts WHERE ${where}`).bind(holeId),
+    env.DB.prepare(
+      `SELECT m.strokes, m.duration_ms, (
+         SELECT COUNT(*) FROM hole_ghosts
+         WHERE ${where} AND (strokes < m.strokes OR (strokes = m.strokes AND (duration_ms < m.duration_ms
+           OR (duration_ms = m.duration_ms AND (created_at < m.created_at OR (created_at = m.created_at AND id < m.id))))))
+       ) + 1 AS rank
+       FROM hole_ghosts m WHERE m.run_id = ? AND m.hole_id = ? AND m.daily_date = '${RECORD}'`
+    ).bind(holeId, id || '', holeId),
+  ]);
+  const me = mine.results?.[0];
+  return {
+    holeId,
+    total: count.results?.[0]?.total || 0,
+    top: (top.results || []).map((r) => ({ id: r.run_id, nickname: r.nickname, strokes: r.strokes, ms: r.duration_ms })),
+    mine: me ? { id, rank: me.rank, strokes: me.strokes, ms: me.duration_ms } : null,
+  };
+}
+
+// ?holes=101,202 gives the record on each of those holes, for the map. ?holeId=101&id=... gives one hole's
+// list and the ghost to race there
+async function handleGetRecords(env, url) {
+  if (url.searchParams.has('holes')) {
+    const holeIds = [...new Set(url.searchParams.get('holes').split(',').map(Number))]
+      .filter(isMapHole)
+      .slice(0, MAX_RECORD_HOLES);
+    if (holeIds.length === 0) return jsonResponse({ records: [] });
+    const answers = await env.DB.batch(
+      holeIds.map((holeId) =>
+        env.DB.prepare(
+          `SELECT hole_id, run_id, nickname, strokes, duration_ms FROM hole_ghosts
+           WHERE mode = 'championship' AND daily_date = '${RECORD}' AND hole_id = ? ORDER BY ${RECORD_ORDER} LIMIT 1`
+        ).bind(holeId)
+      )
+    );
+    const rows = answers.flatMap((a) => a.results || []);
+    return jsonResponse({
+      records: rows.map((r) => ({
+        holeId: r.hole_id,
+        id: r.run_id,
+        nickname: r.nickname,
+        strokes: r.strokes,
+        ms: r.duration_ms,
+      })),
+    });
+  }
+
+  const holeId = Number(url.searchParams.get('holeId'));
+  const id = url.searchParams.get('id') || '';
+  if (!isMapHole(holeId) || (id && !ID_PATTERN.test(id))) return jsonResponse({ error: 'Invalid holeId' }, 400);
+  const board = await recordsOn(env, holeId, id);
+  const holder = board.top[0];
+  let ghost = null;
+  if (holder && url.searchParams.has('ghost')) {
+    const row = await env.DB.prepare('SELECT * FROM hole_ghosts WHERE run_id = ? AND hole_id = ? LIMIT 1')
+      .bind(holder.id, holeId)
+      .first();
+    if (row) {
+      ghost = { ...holder, durationMs: row.duration_ms, look: row.look || '', keyframes: JSON.parse(row.keyframes_json) };
+    }
+  }
+  return jsonResponse({ ...board, ghost });
+}
+
+// Puts a finished map hole on its list when it's the player's best there
+async function handlePostRecord(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const playerKey = String(body?.playerKey || '');
+  const nickname = sanitizeNickname(body?.nickname);
+  const def = HOLE_BY_ID.get(Number(body?.holeId));
+  const strokes = Number(body?.strokes);
+  const keyframes = validateKeyframes(body?.keyframes);
+  // The recording's clock only runs while the ball rolls, so where it ends is the time that counts
+  const ms = keyframes?.at(-1)[0];
+  if (
+    !SAVE_KEY_PATTERN.test(playerKey) ||
+    !nickname ||
+    !def ||
+    !isMapHole(def.id) ||
+    !isValidStrokeCount(strokes) ||
+    !keyframes ||
+    ms < MIN_ROLL_MS
+  ) {
+    return jsonResponse({ error: 'Invalid record' }, 400);
+  }
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+
+  const id = await recordId(playerKey, def.id);
+  const before = await env.DB.prepare(
+    `SELECT run_id, strokes FROM hole_ghosts
+     WHERE mode = 'championship' AND daily_date = '${RECORD}' AND hole_id = ? ORDER BY ${RECORD_ORDER} LIMIT 1`
+  )
+    .bind(def.id)
+    .first();
+
+  const points = calculateHolePoints(strokes, def.par);
+  const frames = JSON.stringify(keyframes);
+  const now = new Date().toISOString();
+  const look = lookCode(parseLook(body?.look)) || '';
+  const [added, bettered] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at, look)
+       SELECT ?1, 'championship', '${RECORD}', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+       WHERE NOT EXISTS (SELECT 1 FROM hole_ghosts WHERE run_id = ?1 AND hole_id = ?2)`
+    ).bind(id, def.id, nickname, strokes, points, ms, frames, now, look),
+    env.DB.prepare(
+      `UPDATE hole_ghosts SET strokes = ?3, points = ?4, duration_ms = ?5, keyframes_json = ?6, created_at = ?7, look = ?8
+       WHERE run_id = ?1 AND hole_id = ?2 AND (strokes > ?3 OR (strokes = ?3 AND duration_ms > ?5))`
+    ).bind(id, def.id, strokes, points, ms, frames, now, look),
+    env.DB.prepare('UPDATE hole_ghosts SET nickname = ? WHERE run_id = ? AND hole_id = ?').bind(nickname, id, def.id),
+  ]);
+
+  const board = await recordsOn(env, def.id, id);
+  if (board.mine?.rank === 1 && before && before.run_id !== id) {
+    await tellRecordLost(env, before, { holeId: def.id, winnerId: id, nickname, score: strokes });
+  }
+  return jsonResponse({ ok: true, best: Boolean(added.meta?.changes || bettered.meta?.changes), ...board });
+}
+
+// A record can go back and forth, and its owner should hear about it each time. A problem here never costs
+// the winner their record
+async function tellRecordLost(env, lost, win) {
+  try {
+    await env.DB.batch([
+      // What the winner was told about this hole is old news now that they have the record
+      env.DB.prepare('DELETE FROM ghost_wins WHERE ghost_id = ? AND hole_id = ?').bind(win.winnerId, win.holeId),
+      env.DB.prepare('DELETE FROM ghost_wins WHERE ghost_id = ? AND hole_id = ?').bind(lost.run_id, win.holeId),
+      env.DB.prepare(
+        `INSERT INTO ghost_wins (ghost_id, hole_id, winner_id, nickname, score, ghost_score, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).bind(lost.run_id, win.holeId, win.winnerId, win.nickname, win.score, lost.strokes, new Date().toISOString()),
+    ]);
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'record_lost_error', message: err?.message }));
+  }
+}
+
+// Puts a new name on all of a player's records
+async function handleRenameRecords(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+  const playerKey = String(body?.playerKey || '');
+  const nickname = sanitizeNickname(body?.nickname);
+  const holeIds = (Array.isArray(body?.holeIds) ? body.holeIds : []).map(Number).filter(isMapHole).slice(0, MAX_RECORD_HOLES);
+  if (!SAVE_KEY_PATTERN.test(playerKey) || !nickname) return jsonResponse({ error: 'Invalid name' }, 400);
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+  if (holeIds.length > 0) {
+    const ids = await Promise.all(holeIds.map((holeId) => recordId(playerKey, holeId)));
+    await env.DB.prepare(
+      `UPDATE hole_ghosts SET nickname = ? WHERE daily_date = '${RECORD}' AND run_id IN (${ids.map(() => '?').join(', ')})`
+    )
+      .bind(nickname, ...ids)
+      .run();
+  }
+  return jsonResponse({ ok: true });
 }
 
 // Called after every finished hole and at the end of the round. With a save key, each call updates
@@ -435,7 +641,7 @@ async function handlePostRun(request, env) {
   }
 
   const saveKey = body?.saveKey;
-  if (saveKey !== undefined && !/^[a-f0-9]{32}$/.test(String(saveKey))) {
+  if (saveKey !== undefined && !SAVE_KEY_PATTERN.test(String(saveKey))) {
     return jsonResponse({ error: 'Invalid save key' }, 400);
   }
 
@@ -674,6 +880,15 @@ export default {
         }
         if (request.method === 'POST' && url.pathname === '/api/ghosts') {
           return await handlePostHoleGhost(request, env);
+        }
+        if (request.method === 'GET' && url.pathname === '/api/records') {
+          return await handleGetRecords(env, url);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/records') {
+          return await handlePostRecord(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/records/name') {
+          return await handleRenameRecords(request, env);
         }
         if (request.method === 'GET' && url.pathname.startsWith('/api/challenge/')) {
           const runId = url.pathname.slice('/api/challenge/'.length);

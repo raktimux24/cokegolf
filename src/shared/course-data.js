@@ -93,9 +93,15 @@ export const HOLE_BY_ID = new Map([
 ]);
 
 const CHAMPIONSHIP_IDS = new Set(HOLE_DEFS.map((h) => h.id));
+const MAP_IDS = new Set(MAP_HOLE_DEFS.map((h) => h.id));
 
 export function isChampionshipHole(holeId) {
   return CHAMPIONSHIP_IDS.has(holeId);
+}
+
+// Map holes keep records: the fewest strokes, then the least time the ball was rolling
+export function isMapHole(holeId) {
+  return MAP_IDS.has(holeId);
 }
 
 // Points system: fewer strokes = higher reward!

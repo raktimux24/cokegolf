@@ -5,7 +5,7 @@ import { GolfPhysics } from './physics.js';
 import { ParticleSystem } from './particles.js';
 import { sound } from './audio.js';
 import { GameUI, calculateHolePoints } from './ui.js';
-import { GhostRecorder, GhostPlayer } from './ghosts.js';
+import { GhostRecorder, GhostPlayer, holeClock } from './ghosts.js';
 import {
   fetchChallengeRun,
   fetchDailyChallenge,
@@ -36,6 +36,16 @@ import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
 import { WORLDS, worldOf } from './worlds.js';
 import { createScenery } from './scenery/index.js';
+import {
+  fetchHoleBoard,
+  fetchRecords,
+  isMyRecord,
+  myRecordIds,
+  recordText,
+  renameRecords,
+  sendUnsentRecords,
+  submitRecord,
+} from './records.js';
 import { cheerFor } from './cheers.js';
 import { BallLooks } from './looks/ball-looks.js';
 import { Celebrations } from './looks/celebrations.js';
@@ -46,6 +56,7 @@ import {
   getDailySprintHoleIds,
   getUtcDateString,
   isChampionshipHole,
+  isMapHole,
 } from './shared/course-data.js';
 
 // Phones and tablets: the finger is the main pointer. Touch laptops keep the computer setup,
@@ -247,6 +258,7 @@ function performReturnToMenu() {
   physics.vel.x = 0;
   physics.vel.z = 0;
   physics.moving = false;
+  holeClock.reset();
   ghostRecorder.reset();
   ghostPlayer.clear();
   clearActiveChallenge();
@@ -332,12 +344,20 @@ function openMap(holeId) {
   ui.hideForMap();
   holeMap.show({ selectId, openedId: openedHoleId, resumeId: midHole ? holes[currentHoleIdx].id : null });
   openedHoleId = null;
+  refreshMapRecords();
+}
+
+// The names and crowns come in a moment after the map itself
+async function refreshMapRecords() {
+  const records = await fetchRecords(progress.path);
+  if (records) holeMap.setRecords(records);
 }
 
 // Opens the map, or goes straight to one hole. That hole may not be on this player's own map
 function startOnMap(nickname) {
   const holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null;
   playerNickname = nickname;
+  renameRecords(nickname);
   gameMode = 'map';
   holes = [...allHoles];
   roundSaver = null;
@@ -442,7 +462,7 @@ async function finishRoundAndSubmit(failedHoleIdx = -1) {
 
 // The ghost being raced, unless it's the player's own
 function rivalGhostId() {
-  return activeChallenge && !isMyGhost(activeChallenge.id) ? activeChallenge.id : undefined;
+  return activeChallenge && !isMyGhost(activeChallenge.id) && !isMyRecord(activeChallenge.id) ? activeChallenge.id : undefined;
 }
 
 // ---------------- Water & Off-Course Penalty ----------------
@@ -536,6 +556,28 @@ async function shareAndTell(text) {
   if (result === 'failed') ui.showToast('Could not copy automatically');
 }
 
+// ---------------- Records on the Map ----------------
+let lastRecord = null; // The hole just finished and its place on the list, for the card that shows it
+
+async function saveRecord(hole, holeStrokes, keyframes) {
+  const entry = { holeId: hole.id, result: null };
+  lastRecord = entry;
+  const { off, ok, ...board } = await submitRecord({
+    holeId: hole.id,
+    strokes: holeStrokes,
+    keyframes,
+    look: looks.code,
+  });
+  entry.result = ok ? board : { off, failed: true };
+  if (lastRecord === entry) ui.setHoleRecords(entry.result);
+}
+
+async function openHoleBoard(holeId) {
+  const hole = allHoles.find((h) => h.id === holeId);
+  ui.showHoleBoardLoading(hole);
+  ui.renderHoleBoard(hole, await fetchHoleBoard(holeId));
+}
+
 async function openLeaderboardModal(mode) {
   lastLbMode = mode === 'daily' ? 'daily' : 'championship';
   ui.showLeaderboardLoading(lastLbMode);
@@ -554,6 +596,14 @@ const uiActions = {
   onReplayHole() {
     openedHoleId = null;
     playFromMap(holes[currentHoleIdx].id);
+  },
+  onOpenHoleBoard(holeId) {
+    openHoleBoard(holeId ?? holes[currentHoleIdx].id);
+  },
+  // Asked for when someone still called AlpineAce gets near the top of a list
+  onNameForRecords(nickname) {
+    playerNickname = nickname;
+    renameRecords(nickname);
   },
   onNextHole() {
     if (gameMode === 'map') {
@@ -681,6 +731,8 @@ const ui = new GameUI(uiActions);
 
 const holeMap = new HoleMap(progress.path.map((id) => allHoles.find((h) => h.id === id)), {
   onPlay: playFromMap,
+  onOpenBoard: openHoleBoard,
+  isMine: isMyRecord,
   onClose: performReturnToMenu,
   ballPicture: () => lookIcon(looks.look.skin),
 });
@@ -719,6 +771,11 @@ async function loadHoleGhosts(hole) {
   ghostPlayer.configure(null, localPb, null);
   ui.updateGhostLegend(null, localPb ? `PB (${localPb.strokes})` : null);
 
+  if (isMapHole(hole.id)) {
+    await loadRecordGhost(hole, localPb);
+    return;
+  }
+
   const res = await fetchHoleGhosts({
     mode: gameMode === 'daily' ? 'daily' : 'championship',
     date: gameMode === 'daily' ? dailyInfo.date : '',
@@ -743,6 +800,30 @@ async function loadHoleGhosts(hole) {
   const shownPb = sameAsPb ? null : localPb;
   ghostPlayer.configure(primary, shownPb, primaryLabel);
   ui.updateGhostLegend(primaryLabel, shownPb ? `PB (${shownPb.strokes})` : null);
+}
+
+// On the map the ghost to race is the hole's record, or a friend's when there's a challenge on
+async function loadRecordGhost(hole, localPb) {
+  const challenged = activeChallenge?.holeId === hole.id ? activeChallenge : null;
+  const [board, shared] = await Promise.all([
+    fetchHoleBoard(hole.id, { withGhost: true }),
+    challenged && fetchHoleGhosts({ mode: 'championship', holeId: hole.id, challengeId: challenged.id }),
+  ]);
+  if (holes[currentHoleIdx]?.id !== hole.id) return;
+
+  const record = board?.ghost;
+  const pbLabel = localPb ? `PB (${localPb.strokes})` : null;
+  if (shared?.challenge) {
+    const label = `⚔️ ${shared.challenge.nickname}`;
+    ghostPlayer.configure(shared.challenge, localPb, label);
+    ui.updateGhostLegend(label, pbLabel);
+  } else if (record) {
+    // The player's own record is their best too, so one ghost does for both
+    const mine = isMyRecord(record.id);
+    const name = mine ? 'Your record' : record.nickname;
+    ghostPlayer.configure(record, mine ? null : localPb, `👑 ${name}`);
+    ui.updateGhostLegend(`👑 ${name} · ${recordText(record)}`, mine ? null : pbLabel);
+  }
 }
 
 function loadHole(index) {
@@ -770,6 +851,7 @@ function loadHole(index) {
   ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
   ballGroup.rotation.set(0, 0, 0);
 
+  holeClock.reset(isMapHole(hole.id));
   ghostRecorder.reset();
   ghostPlayer.clear();
   loadHoleGhosts(hole);
@@ -840,14 +922,17 @@ async function catchUp() {
   if (performance.now() - lastCatchUp < CATCH_UP_EVERY_MS) return;
   lastCatchUp = performance.now();
   if (getUtcDateString() !== dailyInfo.date) await loadDailyInfo();
-  const wins = await fetchGhostWins();
+  const wins = await fetchGhostWins(myRecordIds());
   if (wins.length === 0 || gameState !== 'title' || activeChallenge) return;
   const rivals = new Set(wins.map((w) => w.nickname));
   ghostNews = { ...wins[0], lastWinId: wins[0].id };
   ui.showGhostNews(ghostNews, rivals.size - 1, canRaceBack(ghostNews));
 }
 
-window.addEventListener('online', () => sendUnsavedRounds());
+window.addEventListener('online', () => {
+  sendUnsavedRounds();
+  sendUnsentRecords();
+});
 
 onLateSave((saveKey, res) => {
   if (gameState !== 'scorecard' || roundSaver?.saveKey !== saveKey) return;
@@ -867,6 +952,7 @@ document.addEventListener('visibilitychange', () => {
     setTimeout(() => ui.setChallengeLoading(false), 6000); // Never lock anyone out on a bad connection
   }
   sendUnsavedRounds();
+  sendUnsentRecords();
   await loadDailyInfo();
   if (challengeParam) {
     const challenge = await fetchChallengeRun(challengeParam);
@@ -1155,8 +1241,8 @@ function releaseShot() {
     const curvedPower = Math.pow(shotPower, 1.15);
     const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
     banked = false;
+    holeClock.start();
     ghostRecorder.begin(physics.pos);
-    ghostPlayer.startPlayback();
     physics.shoot(shotDirX, shotDirZ, speed);
     ghostRecorder.sample(physics.pos, true);
     strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
@@ -1299,7 +1385,9 @@ function animate() {
 
     const prevX = physics.pos.x;
     const prevZ = physics.pos.z;
-    const events = isAiming || splashTimer
+    const waiting = isAiming || splashTimer;
+    if (physics.moving && !waiting) holeClock.roll(Math.min(dt, 0.04)); // The most a physics step takes
+    const events = waiting
       ? { bounced: false, bounceSpeed: 0, bounceMat: 'wood', sunk: false, water: false, oob: false }
       : physics.step(hole, dt);
 
@@ -1370,6 +1458,8 @@ function animate() {
       }
       prepareHoleShare(hole, strokes, recordedFrames);
       if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
+      lastRecord = null;
+      if (isMapHole(hole.id) && !everyHoleOpen) saveRecord(hole, strokes, recordedFrames);
       updateHud();
       gameState = 'holeComplete';
       setTimeout(() => {
@@ -1380,7 +1470,11 @@ function animate() {
             rivalStrokes: challengeStrokesOn(hole),
             onMap: gameMode === 'map' ? mapButtonLabel() : null,
             isBonus: gameMode === 'map' && !progress.isOnPath(hole.id),
+            rollMs: isMapHole(hole.id) ? holeClock.ms : null,
+            rivalMs: activeChallenge?.durationMs,
+            nickname: playerNickname,
           });
+          ui.setHoleRecords(lastRecord && (lastRecord.result || { loading: true }));
         }
       }, 950);
     }

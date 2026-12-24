@@ -220,8 +220,9 @@ export function markGhostWinsSeen(winId) {
 }
 
 // Wins over this device's ghosts that the player hasn't heard about, newest first
-export async function fetchGhostWins() {
-  const { ids, seenWin } = readMyGhosts();
+export async function fetchGhostWins(recordIds) {
+  const { ids: ghostIds, seenWin } = readMyGhosts();
+  const ids = [...recordIds, ...ghostIds];
   if (ids.length === 0) return [];
   try {
     const qs = new URLSearchParams({ ids: ids.join(','), after: String(seenWin) });

@@ -2,6 +2,7 @@ import { WORLDS, worldOf } from './worlds.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
 import { MAP_PROPS } from './scenery/map-props.js';
+import { recordText } from './records.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STEP = 122; // Height between two holes on the path
@@ -38,9 +39,10 @@ export function starRow(count) {
 
 // The full-screen map: a path up the mountain with one stop per hole
 export class HoleMap {
-  constructor(holes, { onPlay, onClose, ballPicture }) {
+  constructor(holes, { onPlay, onClose, onOpenBoard, isMine, ballPicture }) {
     this.holes = holes;
-    this.cb = { onPlay, onClose, ballPicture };
+    this.cb = { onPlay, onClose, onOpenBoard, isMine, ballPicture };
+    this.records = null; // Hole ID -> its record, once the server has answered
     this.selectedId = holes[0].id;
     this.ballAt = null; // The hole the ball rests on
     this.resumeId = null; // The hole left half played, if any
@@ -53,6 +55,7 @@ export class HoleMap {
       title: document.getElementById('map-hole-title'),
       detail: document.getElementById('map-hole-detail'),
       holeStars: document.getElementById('map-hole-stars'),
+      record: document.getElementById('btn-map-record'),
       play: document.getElementById('btn-map-play'),
       playLabel: document.getElementById('btn-map-play-label'),
     };
@@ -61,6 +64,7 @@ export class HoleMap {
       this.stopRoll();
       this.cb.onPlay(this.selectedId);
     });
+    this.el.record.addEventListener('click', () => this.cb.onOpenBoard(this.selectedId));
     window.addEventListener('resize', () => {
       if (this.visible && this.el.scroll.clientWidth !== this.width) this.draw();
     });
@@ -403,6 +407,16 @@ export class HoleMap {
   }
 
   // ---------------- State ----------------
+  setRecords(records) {
+    this.records = records;
+    if (this.visible) this.refresh();
+  }
+
+  holdsRecord(holeId) {
+    const record = this.records?.get(holeId);
+    return Boolean(record) && this.cb.isMine(record.id);
+  }
+
   // Brings the signs, stops and panel up to date. A hole the ball is still rolling to stays shut
   refresh() {
     const total = this.holes.length;
@@ -414,6 +428,7 @@ export class HoleMap {
       const best = progress.bestOn(hole.id);
       const open = progress.isOpen(hole.id) && hole.id !== this.rollingTo;
       const stars = progress.starsOn(hole.id);
+      el.classList.toggle('crowned', this.holdsRecord(hole.id));
       el.classList.toggle('locked', !open);
       el.classList.toggle('done', Boolean(best));
       el.classList.toggle('next', open && !best);
@@ -421,7 +436,8 @@ export class HoleMap {
       el.querySelector('.map-stop-stars').innerHTML = best ? starRow(stars) : '';
       el.setAttribute(
         'aria-label',
-        `Hole ${hole.number}, ${hole.name}. ${best ? starsText(stars) : open ? 'Open' : 'Locked'}`
+        `Hole ${hole.number}, ${hole.name}. ${best ? starsText(stars) : open ? 'Open' : 'Locked'}` +
+          (this.holdsRecord(hole.id) ? '. You have the record' : '')
       );
     }
 
@@ -460,6 +476,11 @@ export class HoleMap {
       const goal = stars === 3 ? '' : stars === 2 ? ' One less gets 3 stars.' : ` Take ${hole.par} for 2 stars.`;
       this.el.detail.textContent = `Par ${hole.par}. Your best is ${best}.${goal}`;
     }
+    const record = this.records?.get(hole.id);
+    this.el.record.classList.toggle('hidden', !this.records);
+    this.el.record.textContent = !record
+      ? 'No record yet. Set the first!'
+      : `👑 ${this.holdsRecord(hole.id) ? 'You' : record.nickname}: ${recordText(record)}`;
     this.el.play.disabled = !open;
     this.el.playLabel.textContent = !open
       ? 'Locked'

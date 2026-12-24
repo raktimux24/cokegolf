@@ -541,3 +541,109 @@
     animation: none;
   }
 }
+
+/* ---------------- Records ---------------- */
+.map-stop.crowned::before {
+  content: '👑';
+  position: absolute;
+  top: -21px;
+  z-index: 1;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.map-record {
+  display: block;
+  margin-top: 5px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(245, 183, 38, 0.2);
+  color: var(--ink);
+  font: 600 13px/1.3 'Plus Jakarta Sans', sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.complete-records {
+  margin: -10px 0 16px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: rgba(245, 183, 38, 0.16);
+}
+
+.record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-place {
+  font: 600 16px/1.3 'Fredoka', sans-serif;
+  text-align: left;
+}
+
+.record-all {
+  flex-shrink: 0;
+  margin: -6px -8px -6px 0;
+  padding: 10px 8px;
+  border: none;
+  background: none;
+  color: var(--brand-text);
+  font: 700 13px/1 'Plus Jakarta Sans', sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.record-rows {
+  list-style: none;
+  font-size: 13px;
+}
+
+.record-rows:not(:empty) { margin-top: 6px; }
+
+.record-rows li {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  padding: 3px 7px;
+  border-radius: 8px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-rows li.mine,
+.lb-table tr.mine td {
+  background: rgba(245, 183, 38, 0.38);
+}
+
+.record-name { margin-top: 9px; text-align: left; }
+.record-name label { font-size: 13px; font-weight: 700; }
+.record-name div { display: flex; gap: 8px; margin-top: 5px; }
+.record-name input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(26, 36, 51, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+.record-name .secondary-btn { padding: 8px 18px; }
+
+/* All four columns fit here, so none is left out on a phone */
+.touch .hole-board .lb-table td:nth-child(4),
+.touch .hole-board .lb-table th:nth-child(4) {
+  display: table-cell !important;
+}
+.lb-table td { font-variant-numeric: tabular-nums; }
+
+@media (max-height: 760px) {
+  .complete-card { padding-top: 20px; padding-bottom: 20px; }
+  .record-rows li:nth-child(n + 4):not(.mine) { display: none; }
+}
+
+@media (max-height: 500px) {
+  .touch .complete-records { grid-area: 5 / 1 / 6 / 3; width: 100%; margin: 6px 0 0; }
+}
