@@ -154,7 +154,13 @@ const BUILDERS = {
       )
     );
     const halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: wrapTexture('halo', drawHalo), transparent: true, depthWrite: false })
+      new THREE.SpriteMaterial({
+        map: wrapTexture('halo', drawHalo),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true, // A little nearer the camera, or the ground would cut the glow off in a line
+        polygonOffsetUnits: -9000,
+      })
     );
     halo.scale.set(R * 8.4, R * 4.2, 1); // The texture is twice as wide as it's tall
     group.add(halo);
