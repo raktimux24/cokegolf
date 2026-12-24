@@ -1,10 +1,10 @@
 import { palette, PointCloud } from './points.js';
 
 const BURSTS = [
-  palette(0xfff3c4, 0xffb01f, 0xff5a1f),
-  palette(0xffffff, 0x5fd8ff, 0x2b6bff),
-  palette(0xffffff, 0xff7ac4, 0xc82bff),
-  palette(0xffffff, 0x7dffa8, 0x12b886),
+  palette(0xffe45c, 0xff8a00, 0xff3d00),
+  palette(0x6fe9ff, 0x1f9bff, 0x2b4bff),
+  palette(0xff9ad9, 0xff2fa8, 0xb01cff),
+  palette(0xd8ff5e, 0x21d96b, 0x00a878),
 ];
 const BUBBLES = [palette(0xbdf3ff, 0x8fdcff), palette(0xffd6f2, 0xffb3e6), palette(0xe6dcff, 0xc3b0ff)];
 
@@ -66,7 +66,7 @@ export class Celebrations {
             x: at.x + dx * scale, y: at.y + height * scale, z: at.z + dz * scale,
             vx: Math.cos(turn) * flat * speed, vy: up * speed, vz: Math.sin(turn) * flat * speed,
             gravity: 1.7, drag: 2.3,
-            life: 0.95 + Math.random() * 0.45, size: 0.15 * scale, colors, twinkle: 0.35, endSize: 0.4,
+            life: 0.95 + Math.random() * 0.45, size: 0.17 * scale, colors, twinkle: 0.2, endSize: 0.4,
           });
         }
       });

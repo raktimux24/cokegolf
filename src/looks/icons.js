@@ -12,10 +12,10 @@ const rays = (x, y, r, color) =>
     })
     .join('');
 const clipBall = (id, inner) =>
-  `<clipPath id="look-${id}"><circle cx="20" cy="20" r="15"/></clipPath><g clip-path="url(#look-${id})">${inner}</g>`;
+  `<clipPath id="look-${id}-UID"><circle cx="20" cy="20" r="15"/></clipPath><g clip-path="url(#look-${id}-UID)">${inner}</g>`;
 const outline = '<circle cx="20" cy="20" r="15" fill="none" stroke="#1a2433" stroke-opacity=".18" stroke-width="1.5"/>';
 
-export const ICONS = {
+const DRAWINGS = {
   classic: svg(ball('#fff', `<path d="M8 11Q20 20 32 29" stroke="#f2600c" stroke-width="3.4" fill="none"/>${outline}`)),
   planet: svg(
     ball(
@@ -29,8 +29,8 @@ export const ICONS = {
      <g stroke-width="2.2" stroke-linecap="round"><path stroke="#fff" d="M12 13l2 1.5M27 27l1.5-2M17 30h2.4"/><path stroke="#ffd84a" d="M22 10l2 1M10 21v2M29.5 18l.5 2"/><path stroke="#4fd6ff" d="M27 12l1.5 1.500M13 26l1.5 1.500M23 30.500l2-.8"/></g>`
   ),
   orb: svg(
-    `<radialGradient id="look-orb"><stop offset=".3" stop-color="#5ff0ff" stop-opacity=".75"/><stop offset="1" stop-color="#5ff0ff" stop-opacity="0"/></radialGradient>
-     <circle cx="20" cy="20" r="20" fill="url(#look-orb)"/><circle cx="20" cy="20" r="11" fill="#22cdf0"/><circle cx="17" cy="17" r="5" fill="#d9ffff"/>`
+    `<radialGradient id="look-orb-UID"><stop offset=".3" stop-color="#5ff0ff" stop-opacity=".75"/><stop offset="1" stop-color="#5ff0ff" stop-opacity="0"/></radialGradient>
+     <circle cx="20" cy="20" r="20" fill="url(#look-orb-UID)"/><circle cx="20" cy="20" r="11" fill="#22cdf0"/><circle cx="17" cy="17" r="5" fill="#d9ffff"/>`
   ),
   disco: svg(
     ball(
@@ -60,3 +60,11 @@ export const ICONS = {
     '<g fill="#8fdcff" fill-opacity=".3" stroke="#38a8ff" stroke-width="2"><circle cx="15" cy="24" r="10"/><circle cx="29" cy="13" r="6.5"/><circle cx="31" cy="30" r="4"/></g><g fill="#fff"><circle cx="11.5" cy="20" r="2.2"/><circle cx="26.8" cy="10.8" r="1.5"/></g>'
   ),
 };
+
+let drawn = 0;
+
+// A copy hidden elsewhere on the page would break the others if they shared SVG ids, so each gets its own
+export function lookIcon(id) {
+  drawn += 1;
+  return DRAWINGS[id].replaceAll('UID', String(drawn));
+}

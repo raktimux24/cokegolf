@@ -86,9 +86,9 @@ function drawBeach(ctx, w, h) {
 
 function drawHalo(ctx, w, h) {
   const halo = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, h / 2);
-  halo.addColorStop(0, 'rgba(150, 255, 240, 0.9)');
-  halo.addColorStop(0.45, 'rgba(70, 230, 255, 0.35)');
-  halo.addColorStop(1, 'rgba(70, 200, 255, 0)');
+  halo.addColorStop(0, 'rgba(40, 225, 255, 0.95)');
+  halo.addColorStop(0.45, 'rgba(40, 215, 255, 0.5)');
+  halo.addColorStop(1, 'rgba(40, 200, 255, 0)');
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, w, h);
 }
@@ -150,13 +150,13 @@ const BUILDERS = {
   orb(group) {
     group.add(
       ballMesh(
-        new THREE.MeshStandardMaterial({ color: 0xbffcff, emissive: 0x18d6ff, emissiveIntensity: 0.9, roughness: 0.2 })
+        new THREE.MeshStandardMaterial({ color: 0x14b4dc, emissive: 0x00b7e8, emissiveIntensity: 0.55, roughness: 0.15 })
       )
     );
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: wrapTexture('halo', drawHalo), transparent: true, depthWrite: false })
     );
-    halo.scale.set(R * 7.2, R * 3.6, 1); // The texture is twice as wide as it's tall
+    halo.scale.set(R * 8.4, R * 4.2, 1); // The texture is twice as wide as it's tall
     group.add(halo);
   },
 

@@ -135,7 +135,7 @@ class RibbonTrail {
   }
 }
 
-const SPARKLES = [palette(0xffffff, 0xffd34d), palette(0xffffff, 0xffb01f), palette(0xffffff, 0x9be8ff)];
+const SPARKLES = [palette(0xfff2a8, 0xffc21f), palette(0xffffff, 0xff9d00), palette(0xffffff, 0x59d2ff)];
 const FLAME = palette(0xfff0a0, 0xffc02e, 0xff7a1a, 0xe8380d, 0x5a2a1c);
 
 // Null for no trail. alpha is lower for ghosts

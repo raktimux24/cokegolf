@@ -1,5 +1,5 @@
 import { CELEBRATIONS, SKINS, TRAILS } from '../shared/looks.js';
-import { ICONS } from './icons.js';
+import { lookIcon } from './icons.js';
 import { LookStage } from './look-stage.js';
 
 const SECTIONS = [
@@ -56,7 +56,7 @@ export class LookPicker {
                   .map(
                     ({ id, name }) => `
                       <button type="button" class="look-option" data-part="${part}" data-id="${id}">
-                        ${ICONS[id]}<span>${name}</span>
+                        ${lookIcon(id)}<span>${name}</span>
                       </button>`
                   )
                   .join('')}
@@ -84,7 +84,7 @@ export class LookPicker {
       option.setAttribute('aria-pressed', String(look[option.dataset.part] === option.dataset.id));
     });
     const names = SECTIONS.map(({ part, options }) => options.find((o) => o.id === look[part]).name);
-    this.button.querySelector('.looks-btn-icon').innerHTML = ICONS[look.skin];
+    this.button.querySelector('.looks-btn-icon').innerHTML = lookIcon(look.skin);
     this.button.querySelector('.looks-btn-names').textContent = names
       .filter((name, i) => !(i === 1 && look.trail === 'none'))
       .join(' · ');
