@@ -117,6 +117,7 @@ export class GameUI {
       lbBody: document.getElementById('lb-body'),
       lbPlayLabel: document.getElementById('btn-lb-play-label'),
       confirmLeaveOverlay: document.getElementById('confirm-leave-overlay'),
+      confirmLeaveDesc: document.getElementById('confirm-leave-desc'),
       playAgainLabel: document.getElementById('btn-play-again-label'),
       ghostNewsOverlay: document.getElementById('ghost-news-overlay'),
       ghostNewsTitle: document.getElementById('ghost-news-title'),
@@ -296,7 +297,12 @@ export class GameUI {
     this.el.ghostNewsOverlay.classList.add('hidden');
   }
 
-  showConfirmLeave(visible) {
+  showConfirmLeave(visible, hasFinishedHole = false) {
+    if (visible) {
+      this.el.confirmLeaveDesc.textContent = hasFinishedHole
+        ? "The holes you've finished stay on the leaderboard. You can't pick this round up again."
+        : "You haven't finished a hole yet, so this round won't be on the leaderboard.";
+    }
     this.el.confirmLeaveOverlay.classList.toggle('hidden', !visible);
   }
 
@@ -487,11 +493,13 @@ export class GameUI {
     this.el.scorecardGlobalRank.textContent = 'Sink a hole to get on the board';
   }
 
-  setScorecardRankResult(rank, mode, isOffline = false) {
-    if (isOffline || !rank) {
-      this.el.scorecardGlobalRank.textContent = 'Offline mode — local scorecard ready';
-      return;
-    }
+  setScorecardNotSaved(isTestVersion) {
+    this.el.scorecardGlobalRank.textContent = isTestVersion
+      ? "This is a test version, so rounds aren't saved"
+      : "Not saved yet. We'll try again when you're back online";
+  }
+
+  setScorecardRankResult(rank, mode) {
     const label = mode === 'daily' ? 'Daily Sprint' : 'Global';
     this.el.scorecardGlobalRank.textContent = `🏆 ${label} Rank #${rank}`;
   }
