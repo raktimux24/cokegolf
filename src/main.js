@@ -943,7 +943,8 @@ window.addEventListener('resize', handleResize);
 // Some phones report the old size at the moment they rotate
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 300));
 
-// On phones that still can't keep up, step the resolution down until the game runs smoothly
+// On phones that still can't keep up, step the resolution down until the game runs smoothly.
+// The limit is under 30 because iPhones in Low Power Mode hold every page at 30
 const slowFrames = { time: 0, count: 0 };
 function easeResolutionIfSlow(frameTime) {
   if (!isTouchDevice || frameTime > 0.5) return; // Ignore the gap after a tab switch
@@ -954,7 +955,7 @@ function easeResolutionIfSlow(frameTime) {
   slowFrames.time = 0;
   slowFrames.count = 0;
   const ratio = renderer.getPixelRatio();
-  if (averageFps < 40 && ratio > 1) renderer.setPixelRatio(Math.max(1, ratio - 0.25));
+  if (averageFps < 28 && ratio > 1) renderer.setPixelRatio(Math.max(1, ratio - 0.25));
 }
 
 // ---------------- Main Animation Loop ----------------
