@@ -1,5 +1,6 @@
 import { WORLDS, worldOf } from './worlds.js';
 import { progress } from './progress.js';
+import { MAP_PROPS } from './scenery/map-props.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STEP = 122; // Height between two holes on the path
@@ -100,6 +101,27 @@ export class HoleMap {
         y: this.height - BOTTOM - i * STEP - world * WORLD_GAP,
       };
     });
+    this.props = this.placeProps();
+  }
+
+  // One drawing beside each hole, on the side of the map the path leaves free
+  placeProps() {
+    const reach = Math.min(this.width / 2 - 48, 330);
+    return this.stops.flatMap(({ hole, world, x, y }) => {
+      const { from, place } = WORLDS[world];
+      const drawings = MAP_PROPS[place];
+      if (!drawings) return [];
+      const spot = { x: this.width / 2 + (x < this.width / 2 ? reach : -reach), y: y + 34 };
+      return this.isClear(spot.x, spot.y - 20)
+        ? [{ ...spot, markup: drawings[(hole.id - from) % drawings.length] }]
+        : [];
+    });
+  }
+
+  propsMarkup() {
+    return this.props
+      .map(({ x, y, markup }) => `<g transform="translate(${x},${y}) scale(1.25)">${markup}</g>`)
+      .join('');
   }
 
   draw() {
@@ -117,12 +139,14 @@ export class HoleMap {
     svg.innerHTML =
       this.skyMarkup() +
       this.slopeMarkup() +
+      this.propsMarkup() +
       `<path class="map-route-edge" d="${route}"/><path class="map-route-todo" d="${route}"/>` +
       `<path class="map-route-done" d="${route}"/>`;
     this.el.scene.append(svg);
     this.route = svg.querySelector('.map-route-done');
     this.measureRoute();
 
+    this.addSnowfall();
     this.addSigns();
     this.stopEls = new Map(this.stops.map((stop) => [stop.hole.id, this.addStop(stop)]));
     this.ball = document.createElement('div');
@@ -175,21 +199,13 @@ export class HoleMap {
   }
 
   skyMarkup() {
-    const rand = randomFrom(77);
-    const [top, mid, horizon] = ['#0d1440', '#26398a', '#6f86d6'];
-    let stars = '';
-    for (let i = 0; i < Math.round(this.width / 9); i++) {
-      const r = 0.7 + rand() * 1.3;
-      stars += `<circle cx="${rand() * this.width}" cy="${rand() * TOP}" r="${r}" opacity="${0.4 + rand() * 0.6}"/>`;
-    }
-    const moonX = this.width / 2 + Math.min(this.width * 0.3, 260);
+    const [top, mid, horizon] = WORLDS[WORLDS.length - 1].map.sky;
+    const sunX = this.width / 2 + Math.min(this.width * 0.3, 260);
     return (
       `<defs><linearGradient id="map-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/>` +
       `<stop offset=".55" stop-color="${mid}"/><stop offset="1" stop-color="${horizon}"/></linearGradient></defs>` +
       `<rect width="${this.width}" height="${TOP + 160}" fill="url(#map-sky)"/>` +
-      `<g fill="#fff">${stars}</g>` +
-      `<circle cx="${moonX}" cy="112" r="27" fill="#fdf6dc"/><circle cx="${moonX - 8}" cy="105" r="5" fill="#efe3bd"/>` +
-      `<circle cx="${moonX + 9}" cy="119" r="3.5" fill="#efe3bd"/>`
+      `<circle cx="${sunX}" cy="112" r="40" fill="#fff" opacity=".25"/><circle cx="${sunX}" cy="112" r="27" fill="#fffaf0"/>`
     );
   }
 
@@ -277,7 +293,8 @@ export class HoleMap {
         const x = cx + n * 17 - trees * 8;
         const base = cy + (n % 2) * 7;
         const size = 0.75 + rand() * 0.5;
-        if (!this.isClear(x, base - 14)) continue;
+        const hitsProp = this.props.some((p) => Math.abs(x - p.x) < 62 && Math.abs(base - p.y) < 62);
+        if (hitsProp || !this.isClear(x, base - 14)) continue;
         out += `<g transform="translate(${x},${base}) scale(${size})">`;
         out += `<rect x="-1.8" y="-4" width="3.6" height="7" fill="${palette.pine[0]}"/>`;
         [[13, -3, 17], [10.5, -13, 15], [7.5, -22, 14]].forEach(([half, foot, tall], tier) => {
@@ -300,6 +317,16 @@ export class HoleMap {
       if (Math.abs(x - (a.x + (b.x - a.x) * t)) < 58) return false;
     }
     return true;
+  }
+
+  addSnowfall() {
+    const world = WORLDS.findIndex((w) => w.place === 'winter');
+    const first = this.stops.find((s) => s.world === world);
+    const snow = document.createElement('div');
+    snow.className = 'map-snow';
+    snow.style.height = `${first.y + WORLD_GAP}px`;
+    snow.innerHTML = '<i></i>';
+    this.el.scene.append(snow);
   }
 
   addSigns() {

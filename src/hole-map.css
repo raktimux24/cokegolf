@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   z-index: 35;
-  background: #0d1440;
+  background: #6fa9d6;
 }
 
 .map-scroll {
@@ -51,6 +51,35 @@
 .map-route-done {
   stroke: #fff3d6;
   stroke-width: 15;
+}
+
+/* Two sheets of flakes sliding down by exactly one tile, so the loop never shows */
+.map-snow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.map-snow i {
+  position: absolute;
+  inset: -260px 0 0;
+  background-image:
+    radial-gradient(circle at 18px 30px, #fff 0 2.6px, transparent 3.2px),
+    radial-gradient(circle at 96px 88px, #fff 0 1.8px, transparent 2.4px),
+    radial-gradient(circle at 150px 12px, #fff 0 2.2px, transparent 2.8px),
+    radial-gradient(circle at 58px 170px, #fff 0 2.2px, transparent 2.8px),
+    radial-gradient(circle at 186px 208px, #fff 0 2.8px, transparent 3.4px),
+    radial-gradient(circle at 126px 236px, #fff 0 1.6px, transparent 2.2px);
+  background-size: 210px 260px;
+  animation: mapSnow 9s linear infinite;
+  will-change: transform;
+}
+
+@keyframes mapSnow {
+  to { transform: translateY(260px); }
 }
 
 /* ---------------- Holes ---------------- */
@@ -501,6 +530,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .map-snow i,
   .cheer,
   .complete-stars .star.on,
   .map-stop.opening .map-stop-disc {

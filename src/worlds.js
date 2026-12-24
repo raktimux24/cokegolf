@@ -1,9 +1,10 @@
-// The stretches of the hole map. Each has its own time of day: `map` colors the drawn map and `look`
-// the 3D course while a hole is played from the map
+// The stretches of the hole map. `place` names the scenery (see scenery/index.js) and `look` the light
+// of the 3D course while a hole is played from the map; `map` colors the drawn map
 export const WORLDS = [
   {
     id: 'meadow',
     name: 'The Meadow',
+    place: 'meadow',
     from: 1,
     to: 5,
     map: {
@@ -13,13 +14,11 @@ export const WORLDS = [
       lit: '#ffffff',
       snow: '#ffffff',
       pine: ['#1c6b4a', '#24825a', '#2d9969'],
-      water: '#58b9ee',
       sign: '#1d6b52',
     },
     look: {
       sky: [0x2d8be8, 0x74c7f8, 0xfff1d6],
       disc: { color: 0xfff6c4, at: [58, 72, -88] },
-      stars: false,
       fog: 0xcde8fb,
       hemi: [0xdaf0ff, 0x5da866, 0.85],
       sun: [0xfff6e5, 1.85],
@@ -29,6 +28,7 @@ export const WORLDS = [
   {
     id: 'sunset',
     name: 'Sunset Ridge',
+    place: 'meadow',
     from: 6,
     to: 11,
     map: {
@@ -38,13 +38,11 @@ export const WORLDS = [
       lit: '#ffe3a8',
       snow: '#fff0d2',
       pine: ['#5b2f4c', '#74395a', '#8d4664'],
-      water: '#ff9f7d',
       sign: '#8a2f3f',
     },
     look: {
       sky: [0x5a4aa6, 0xff8d6a, 0xffd593],
       disc: { color: 0xfff0b8, at: [44, 26, -100] },
-      stars: false,
       fog: 0xffc6a0,
       hemi: [0xffd9bd, 0x7c8f5a, 0.8],
       sun: [0xffb878, 1.95],
@@ -52,28 +50,28 @@ export const WORLDS = [
     },
   },
   {
-    id: 'night',
-    name: 'Night Summit',
+    id: 'winter',
+    name: 'Winter Summit',
+    place: 'winter',
     from: 12,
     to: 15,
     map: {
-      id: 'night',
-      far: '#5468b4',
-      near: '#232c66',
-      lit: '#c9d6ff',
-      snow: '#e8eeff',
-      pine: ['#131a45', '#1b2558', '#26336f'],
-      water: '#7fa4ff',
-      sign: '#161d4a',
+      id: 'winter',
+      far: '#f1f8fd',
+      near: '#94c3e0',
+      lit: '#ffffff',
+      snow: '#ffffff',
+      pine: ['#2b6d6b', '#3c8683', '#ffffff'],
+      sign: '#1f5f86',
+      sky: ['#6fa9d6', '#b5d6ec', '#eef6fb'],
     },
     look: {
-      sky: [0x0a1238, 0x26398a, 0x6f86d6],
-      disc: { color: 0xfdf6dc, at: [40, 52, -100] },
-      stars: true,
-      fog: 0x2f4286,
-      hemi: [0xa9bfff, 0x34607a, 0.68],
-      sun: [0xcfdcff, 1.1],
-      rim: [0x8fa8ff, 0.55],
+      sky: [0x6d9fd0, 0xb4d2ea, 0xf0f5fa],
+      disc: { color: 0xfffaf0, at: [52, 44, -98] },
+      fog: 0xdfeaf4,
+      hemi: [0xdcebff, 0x9fb6cf, 0.72],
+      sun: [0xfff3e2, 1.35],
+      rim: [0xa9c8ff, 0.4],
     },
   },
 ];
