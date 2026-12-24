@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BALL_RADIUS } from './holes.js';
+import { GhostLook } from './looks/ghost-look.js';
 
 const SAMPLE_INTERVAL_MS = 75;
 const MAX_SAMPLES = 430;
@@ -69,6 +70,18 @@ function makeNameplateTexture(text, bgColor, textColor = '#1a2433') {
   return tex;
 }
 
+export function makeNameplate(text, bgColor, textColor) {
+  const label = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: makeNameplateTexture(text, bgColor, textColor),
+      transparent: true,
+      depthTest: false,
+    })
+  );
+  label.scale.set(1.15, 0.26, 1);
+  return label;
+}
+
 function createGhostActor(colorHex, badgeBg, badgeTextColor) {
   const group = new THREE.Group();
   group.visible = false;
@@ -97,17 +110,11 @@ function createGhostActor(colorHex, badgeBg, badgeTextColor) {
   ring.position.y = -BALL_RADIUS + 0.025;
   group.add(ring);
 
-  const spriteMat = new THREE.SpriteMaterial({
-    map: makeNameplateTexture('Ghost', badgeBg, badgeTextColor),
-    transparent: true,
-    depthTest: false,
-  });
-  const label = new THREE.Sprite(spriteMat);
+  const label = makeNameplate('Ghost', badgeBg, badgeTextColor);
   label.position.set(0, 0.36, 0);
-  label.scale.set(1.15, 0.26, 1);
   group.add(label);
 
-  return { group, mat, ringMat, spriteMat, label, badgeBg, badgeTextColor, keyframes: null, finished: false };
+  return { group, sphere, mat, ringMat, spriteMat: label.material, label, badgeBg, badgeTextColor, keyframes: null, finished: false };
 }
 
 function sampleKeyframes(keyframes, elapsedMs) {
@@ -142,7 +149,7 @@ function sampleKeyframes(keyframes, elapsedMs) {
 }
 
 export class GhostPlayer {
-  constructor(scene) {
+  constructor(scene, celebrations) {
     this.scene = scene;
     // Gold ghost = #1 World Record or Friend Challenge
     this.primary = createGhostActor(0xffd166, '#ffd166', '#1a2433');
@@ -150,6 +157,9 @@ export class GhostPlayer {
     // Cyan ghost = Your Personal Best
     this.pb = createGhostActor(0x38bdf8, '#38bdf8', '#082f49');
     this.pb.label.position.set(0, 0.28, 0);
+    // Only the ghost being raced wears a look: the player's own best stays plain cyan, or it would be
+    // hard to tell from the ball they're playing
+    this.primaryLook = new GhostLook(scene, this.primary, celebrations);
     scene.add(this.primary.group);
     scene.add(this.pb.group);
     this.playbackStart = null;
@@ -159,6 +169,7 @@ export class GhostPlayer {
     this.playbackStart = null;
     this.primary.keyframes = null;
     this.primary.group.visible = false;
+    this.primaryLook.takeOff();
     this.pb.keyframes = null;
     this.pb.group.visible = false;
   }
@@ -187,6 +198,7 @@ export class GhostPlayer {
 
     const pLabel = primaryLabel || (primaryGhost ? `#1 ${primaryGhost.nickname}` : '');
     applyActor(this.primary, primaryGhost, pLabel);
+    this.primaryLook.wear(primaryGhost?.look);
     applyActor(this.pb, pbGhost, pbGhost ? `PB (${pbGhost.strokes})` : 'PB');
   }
 
@@ -194,6 +206,11 @@ export class GhostPlayer {
     if (this.playbackStart === null) {
       this.playbackStart = performance.now();
     }
+  }
+
+  // Runs in every state, so a trail fades out instead of freezing when the hole ends
+  updateLook(dt) {
+    this.primaryLook.update(dt);
   }
 
   update() {
@@ -208,6 +225,7 @@ export class GhostPlayer {
         actor.mat.opacity = 0.36;
         actor.ringMat.opacity = 0.45;
       } else if (sample.done) {
+        actor.finished = true;
         actor.mat.opacity = 0.25;
         actor.ringMat.opacity = 0.25;
       } else {

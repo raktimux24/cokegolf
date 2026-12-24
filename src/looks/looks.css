@@ -1,0 +1,206 @@
+/* ---------------- Title Screen Button ---------------- */
+.looks-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: rgba(26, 36, 51, 0.05);
+  border: 1.5px solid rgba(26, 36, 51, 0.1);
+  border-radius: 14px;
+  padding: 7px 14px 7px 10px;
+  margin-bottom: 14px;
+  color: var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.looks-btn:hover {
+  border-color: var(--brand);
+}
+
+.looks-btn-icon,
+.looks-btn-icon svg {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.looks-btn-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.looks-btn-label {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.looks-btn-names {
+  display: block;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.looks-btn-change {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--brand-text);
+}
+
+/* ---------------- Picker ---------------- */
+/* The panel sits beside the ball on wide screens and under it on upright phones */
+.looks-overlay,
+.touch .looks-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.looks-panel {
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-width: 100%;
+  max-height: 100%;
+  background: var(--cream);
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 28px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  pointer-events: auto;
+  animation: cardEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.looks-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 22px 8px;
+}
+
+.looks-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.looks-sub {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.looks-heading {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+
+.looks-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.looks-grid[data-count='4'] {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.look-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  background: #fff;
+  border: 2px solid rgba(26, 36, 51, 0.1);
+  border-radius: 14px;
+  padding: 9px 4px 8px;
+  color: var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.look-option svg {
+  width: 38px;
+  height: 38px;
+}
+
+.look-option:hover {
+  border-color: rgba(242, 96, 12, 0.45);
+}
+
+.look-option[aria-pressed='true'] {
+  background: rgba(242, 96, 12, 0.09);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+
+.look-option:focus-visible,
+.looks-btn:focus-visible {
+  outline: 3px solid rgba(43, 140, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.looks-footer {
+  padding: 14px 22px 20px;
+}
+
+.looks-footer .primary-btn {
+  width: 100%;
+  padding: 12px 24px;
+}
+
+@media (max-width: 680px) and (min-height: 501px) {
+  .looks-overlay,
+  .touch .looks-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .looks-panel {
+    width: 100%;
+    max-height: 60%;
+    border-radius: 24px 24px 0 0;
+    border-bottom: none;
+  }
+  .looks-scroll { padding: 18px 16px 6px; }
+  .looks-title { font-size: 24px; }
+  .looks-heading { margin: 13px 0 7px; }
+  .looks-footer { padding: 10px 16px calc(14px + var(--safe-bottom)); }
+}
+
+/* Phone on its side */
+@media (max-height: 500px) {
+  .looks-overlay,
+  .touch .looks-overlay {
+    padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) 8px;
+  }
+  .looks-panel { width: 340px; border-radius: 22px; }
+  .looks-scroll { padding: 14px 14px 4px; }
+  .looks-title { font-size: 22px; }
+  .looks-footer { padding: 8px 14px 12px; }
+  .looks-btn { padding: 4px 12px 4px 8px; margin-bottom: 10px; }
+  .looks-btn-icon,
+  .looks-btn-icon svg { width: 26px; height: 26px; }
+  .looks-btn-text { display: flex; align-items: baseline; gap: 8px; }
+}
