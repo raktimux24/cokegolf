@@ -682,7 +682,7 @@ export function createHole15() {
 
   // Stage 1: South elevated ice tee (z in [6.8, 10.2], drops from y=0.45 down to 0)
   // Stage 2: Unrailed plank bridge over gorge (z in [3.0, 6.8], NO side rails!)
-  const br = { cx: 0, cz: 4.9, hw: 1.1, hl: 1.95, h: 0.28 };
+  const br = { cx: 0, cz: 4.9, hw: 1.25, hl: 1.95, h: 0.28 };
   // Stage 3: Mid pinball + sliding gate + windmill fairway (z in [-4.4, 3.0])
   const wmZ = -3.4;
   const gateHalfW = 0.72;
@@ -760,6 +760,7 @@ export function createHole15() {
   // Rails along the gorge edges either side of the bridge, up both sides of the summit ramp and beside the cup
   const edgeRails = [-1, 1].flatMap((side) => [
     { x1: side * summitHalfW, z1: -9.8, x2: side * summitHalfW, z2: -8.2, restitution: 0.72, material: 'wood' },
+    { x1: side * 1.7, z1: 6.8, x2: side * br.hw, z2: 6.8, restitution: 0.74, material: 'wood' },
     { x1: side * maxX, z1: 3.0, x2: side * br.hw, z2: 3.0, restitution: 0.74, material: 'wood' },
     { x1: side * maxX, z1: -4.4, x2: side * rampHalfW, z2: -4.4, restitution: 0.74, material: 'wood' },
     { x1: side * rampHalfW, z1: -4.4, x2: side * rampHalfW, z2: -7.2, restitution: 0.74, material: 'wood' },
