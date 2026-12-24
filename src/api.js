@@ -76,10 +76,20 @@ export function recordDailyPlay(utcDate = getUtcDateString()) {
   return { count: nextCount, completedToday: true, lastDate: utcDate };
 }
 
+// Hole 12's bridges and tee moved, so a ghost that starts at the old tee would now roll over open water.
+// Its strokes still count, but there's no path left to show
+function isOldMapGhost(holeId, ghost) {
+  return Number(holeId) === 12 && ghost?.keyframes?.[0]?.[1] > 0.3;
+}
+
+function withoutOldPath(holeId, ghost) {
+  return isOldMapGhost(holeId, ghost) ? { ...ghost, keyframes: [] } : ghost;
+}
+
 export function getLocalPbGhost(holeId) {
   try {
     const map = JSON.parse(localStorage.getItem(KEY_PB_GHOSTS) || '{}');
-    return map[String(holeId)] || null;
+    return withoutOldPath(holeId, map[String(holeId)]) || null;
   } catch {
     return null;
   }
@@ -94,6 +104,7 @@ export function saveLocalPbGhost(holeId, candidate) {
     const prev = map[String(holeId)];
     const isBetter =
       !prev ||
+      isOldMapGhost(holeId, prev) ||
       candidate.points > prev.points ||
       (candidate.points === prev.points && candidate.strokes < prev.strokes) ||
       (candidate.points === prev.points &&
@@ -145,7 +156,14 @@ export async function fetchHoleGhosts({ mode, date, holeId, challengeId }) {
       ...(challengeId ? { challengeId } : {}),
     });
     const res = await fetch(`/api/ghosts?${qs.toString()}`);
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const ghosts = await res.json();
+      return {
+        ...ghosts,
+        worldBest: isOldMapGhost(holeId, ghosts.worldBest) ? null : ghosts.worldBest,
+        challenge: withoutOldPath(holeId, ghosts.challenge),
+      };
+    }
   } catch {
     // ignore
   }

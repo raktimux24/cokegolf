@@ -25,6 +25,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles.css" />
+  <link rel="stylesheet" href="/src/hole-map.css" />
+  <link rel="stylesheet" href="/src/looks/looks.css" />
 </head>
 <body>
   <div id="canvas-container"></div>
@@ -43,6 +45,13 @@
             <span id="hud-mode-badge" class="mode-mini-badge hidden">DAILY</span>
           </div>
           <select id="hud-hole-select" class="hole-select" aria-label="Jump to hole"></select>
+          <button id="btn-hole-map" class="hole-map-btn hidden" type="button" title="Hole Map" aria-label="Hole Map">
+            <span id="hud-hole-name"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/>
+              <path d="M9 4v13.5M15 6.5V20"/>
+            </svg>
+          </button>
         </div>
         <div class="par-badge">
           <span class="badge-label">PAR</span>
@@ -60,7 +69,7 @@
         </div>
         <div class="stat-divider"></div>
         <div class="stat-col">
-          <span class="badge-label">POINTS</span>
+          <span id="hud-total-label" class="badge-label">POINTS</span>
           <span id="hud-total" class="stat-value">0</span>
         </div>
       </div>
@@ -113,6 +122,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden">Water Hazard!</div>
 
+  <!-- Shouted as the ball drops in -->
+  <div id="cheer" class="cheer hidden" role="status"></div>
+
   <!-- Power Gauge, Ghost Legend & Controls Hint -->
   <div id="bottom-hud" class="bottom-hud hidden">
     <div id="ghost-legend" class="ghost-legend hidden">
@@ -149,7 +161,7 @@
     <div class="title-card">
       <div class="title-crest-row">
         <div class="title-crest">
-          <span class="crest-tag">15-HOLE ALPINE CHAMPIONSHIP</span>
+          <span class="crest-tag">ALPINE MINI GOLF</span>
         </div>
         <div id="streak-pill" class="streak-pill" title="Days in a row you've played the Daily Sprint">
           <span class="streak-flame">🔥</span>
@@ -171,14 +183,32 @@
         <input id="input-nickname" class="handle-input" type="text" maxlength="12" minlength="3" placeholder="AlpineAce" spellcheck="false" autocomplete="nickname" />
       </div>
 
+      <!-- Ball Look: opens the picker in src/looks -->
+      <button id="btn-looks" class="looks-btn" type="button">
+        <span class="looks-btn-icon"></span>
+        <span class="looks-btn-text">
+          <span class="looks-btn-label">Your look</span>
+          <span class="looks-btn-names"></span>
+        </span>
+        <span class="looks-btn-change">Change</span>
+      </button>
+
       <!-- Mode Selector -->
       <div class="mode-grid">
-        <button id="btn-mode-championship" class="mode-card active" type="button">
+        <button id="btn-mode-map" class="mode-card wide active" type="button">
+          <div class="mode-card-top">
+            <span class="mode-name">Hole Map</span>
+            <span class="mode-tag mode-stars"><i class="star on"></i><span id="map-mode-stars">0 / 45</span></span>
+          </div>
+          <p id="map-mode-desc" class="mode-desc"></p>
+        </button>
+
+        <button id="btn-mode-championship" class="mode-card" type="button">
           <div class="mode-card-top">
             <span class="mode-name">15-Hole Championship</span>
             <span class="mode-tag">FULL ROUND</span>
           </div>
-          <p class="mode-desc">Classic → Hard → Extreme gauntlet. A splash costs you one stroke.</p>
+          <p class="mode-desc">All 15 in one round, for the leaderboard. A splash costs one stroke.</p>
         </button>
 
         <button id="btn-mode-daily" class="mode-card" type="button">
@@ -216,6 +246,8 @@
     <div class="complete-card">
       <div id="complete-badge" class="complete-badge">BIRDIE!</div>
       <h2 id="complete-hole-title" class="complete-title">Hole 1 Complete</h2>
+      <div id="complete-stars" class="complete-stars" role="img"></div>
+      <p id="complete-star-hint" class="complete-star-hint"></p>
       <div class="complete-stats">
         <div class="complete-stat">
           <span class="c-label">STROKES</span>
@@ -253,13 +285,42 @@
           </button>
         </div>
       </div>
-      <button id="btn-next-hole" class="primary-btn">
-        <span id="btn-next-label">Next Hole</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="5" y1="12" x2="19" y2="12"/>
-          <polyline points="12 5 19 12 12 19"/>
+      <div class="complete-actions">
+        <button id="btn-replay-hole" class="secondary-btn hidden" type="button">Play Again</button>
+        <button id="btn-next-hole" class="primary-btn">
+          <span id="btn-next-label">Next Hole</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hole Map -->
+  <div id="map-overlay" class="map-overlay hidden">
+    <div id="map-scroll" class="map-scroll">
+      <div id="map-scene" class="map-scene"></div>
+    </div>
+    <div class="map-top">
+      <button id="btn-map-close" class="icon-btn" type="button" title="Back to the Start" aria-label="Back to the Start">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 5 8 12 15 19"/>
         </svg>
       </button>
+      <div class="map-tally">
+        <span id="map-progress"></span>
+        <span class="map-tally-stars"><i class="star on"></i><span id="map-stars"></span></span>
+      </div>
+    </div>
+    <div class="map-panel">
+      <div class="map-panel-text">
+        <h2 id="map-hole-title" class="map-hole-title"></h2>
+        <div id="map-hole-stars" class="map-hole-stars" role="img"></div>
+        <p id="map-hole-detail" class="map-hole-detail"></p>
+      </div>
+      <button id="btn-map-play" class="primary-btn" type="button"><span id="btn-map-play-label">Play</span></button>
     </div>
   </div>
 
