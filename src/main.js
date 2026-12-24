@@ -1112,6 +1112,10 @@ function orbitCamera(dx, dy) {
   camPitch = Math.max(MIN_CAM_PITCH, Math.min(MAX_CAM_PITCH, camPitch + dy * 0.006));
 }
 
+function setCamDist(dist) {
+  camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, dist));
+}
+
 // ---------------- Touch Controls ----------------
 function readTwoFingers() {
   const [a, b] = [...touches.values()];
@@ -1153,7 +1157,7 @@ function onTouchMove(e) {
     orbitCamera(next.x - touchGesture.x, next.y - touchGesture.y);
     const twist = next.angle - touchGesture.angle;
     camYaw += Math.atan2(Math.sin(twist), Math.cos(twist));
-    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist * (touchGesture.dist / next.dist)));
+    setCamDist(camDist * (touchGesture.dist / next.dist));
     touchGesture = next;
     return;
   }
@@ -1189,8 +1193,36 @@ function onTouchEnd(e, cancelled) {
   }
 }
 
-// Older iPhones can still try to zoom the page on a pinch
-renderer.domElement.addEventListener('gesturestart', (e) => e.preventDefault());
+// Safari's own pinch and twist: older iPhones zoom the page with them, and on a Mac's trackpad they
+// are the only way to feel two fingers turn. With fingers on the glass the touch code does the work
+let trackpadGesture = null; // { scale, rotation } at the last step
+renderer.domElement.addEventListener('gesturestart', (e) => {
+  e.preventDefault();
+  trackpadGesture = { scale: 1, rotation: 0 };
+});
+renderer.domElement.addEventListener('gesturechange', (e) => {
+  e.preventDefault();
+  if (!trackpadGesture || touches.size > 0 || isTouchDevice || gameState !== 'playing' || isAiming) return;
+  setCamDist(camDist * (trackpadGesture.scale / e.scale));
+  camYaw += THREE.MathUtils.degToRad(e.rotation - trackpadGesture.rotation);
+  trackpadGesture = { scale: e.scale, rotation: e.rotation };
+});
+renderer.domElement.addEventListener('gestureend', (e) => {
+  e.preventDefault();
+  trackpadGesture = null;
+});
+
+// ---------------- Mouse & Trackpad Controls ----------------
+// A drag from the ball aims, and a drag from anywhere else turns the view
+const BALL_GRAB_PIXELS = 80;
+const ballOnScreen = new THREE.Vector3();
+
+function isNearBall(x, y) {
+  ballOnScreen.set(physics.pos.x, physics.pos.y, physics.pos.z).project(camera);
+  const ballX = ((ballOnScreen.x + 1) / 2) * window.innerWidth;
+  const ballY = ((1 - ballOnScreen.y) / 2) * window.innerHeight;
+  return Math.hypot(x - ballX, y - ballY) < BALL_GRAB_PIXELS;
+}
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (gameState !== 'playing') return;
@@ -1201,21 +1233,14 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Right-click while aiming cancels the shot immediately; otherwise orbits camera
-  if (e.button === 2 || e.shiftKey) {
-    if (isAiming) {
-      cancelAim();
-      return;
-    }
-    beginOrbit(e.clientX, e.clientY);
-    return;
-  }
-
-  // Left-click anywhere on canvas when ball is at rest (or creeping slowly) starts smooth slingshot drag
-  if (e.button === 0 && canStartAim()) {
-    beginAim(e.clientX, e.clientY, MAX_DRAG_PIXELS);
-  } else if (e.button === 0) {
-    // Allow orbiting while ball is rolling fast
+  // So letting go outside the window still counts
+  renderer.domElement.setPointerCapture(e.pointerId);
+  const isPlainLeft = e.button === 0 && !e.shiftKey && !e.ctrlKey;
+  if (isPlainLeft && canStartAim() && isNearBall(e.clientX, e.clientY)) {
+    // Full power has to fit between the ball and the bottom of a low window
+    beginAim(e.clientX, e.clientY, Math.max(130, Math.min(MAX_DRAG_PIXELS, window.innerHeight * 0.25)));
+  } else {
+    e.preventDefault(); // The middle button would start the browser's own scrolling
     beginOrbit(e.clientX, e.clientY);
   }
 });
@@ -1257,6 +1282,8 @@ window.addEventListener('pointermove', (e) => {
     onTouchMove(e);
     return;
   }
+  // A second button pressed during a drag arrives as a move
+  if (isAiming && e.buttons & 2) cancelAim();
   if (isAiming) {
     updateDragAimFromScreen(e.clientX, e.clientY);
   } else if (isOrbiting) {
@@ -1265,6 +1292,9 @@ window.addEventListener('pointermove', (e) => {
     lastPointer.x = e.clientX;
     lastPointer.y = e.clientY;
     orbitCamera(dx, dy);
+  } else {
+    const canGrab = gameState === 'playing' && e.target === renderer.domElement && canStartAim();
+    container.classList.toggle('on-ball', canGrab && isNearBall(e.clientX, e.clientY));
   }
 });
 
@@ -1295,7 +1325,7 @@ window.addEventListener('pointerup', (e) => {
     onTouchEnd(e, false);
     return;
   }
-  if (isAiming && e.button === 0) releaseShot();
+  if (isAiming) releaseShot();
   if (isOrbiting) endOrbit();
 });
 
@@ -1312,6 +1342,7 @@ window.addEventListener('blur', () => {
   touches.clear();
   touchGesture = null;
   pendingTouchAim = null;
+  for (const code in keys) keys[code] = false; // The key is let go somewhere else
   cancelAim();
   endOrbit();
 });
@@ -1321,13 +1352,32 @@ if (isTouchDevice) {
   document.addEventListener('visibilitychange', () => sound.setBackgrounded(document.hidden));
 }
 
+// Two fingers on a trackpad arrive as a wheel: sideways turns the view, up and down zooms like a
+// mouse wheel does, and a pinch comes with ctrlKey set
+const WHEEL_PAUSE_MS = 160;
+const wheelMove = { at: 0, x: 0, y: 0 };
+
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
-    if (gameState !== 'playing') return;
-    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist + e.deltaY * 0.006));
+    e.preventDefault(); // Or a pinch zooms the page, and a swipe goes back to the last one
+    if (gameState !== 'playing' || isAiming) return;
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1; // Firefox counts a mouse wheel in lines
+    const dx = e.deltaX * unit;
+    const dy = e.deltaY * unit;
+    if (e.ctrlKey) {
+      setCamDist(camDist * Math.exp(Math.max(-30, Math.min(30, dy)) * 0.01));
+      return;
+    }
+    // Fingers never move perfectly straight, so one swipe does the one thing it's mostly doing
+    if (e.timeStamp - wheelMove.at > WHEEL_PAUSE_MS) wheelMove.x = wheelMove.y = 0;
+    wheelMove.at = e.timeStamp;
+    wheelMove.x += Math.abs(dx);
+    wheelMove.y += Math.abs(dy);
+    if (wheelMove.x > wheelMove.y) orbitCamera(-dx, 0);
+    else setCamDist(camDist + dy * 0.006);
   },
-  { passive: true }
+  { passive: false }
 );
 
 const keys = {};
@@ -1336,6 +1386,8 @@ window.addEventListener('keydown', (e) => {
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
     return;
   }
+  // A Mac never says when a key pressed together with Cmd is let go
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   keys[e.code] = true;
   if (e.code === 'Escape') {
     if (isAiming) cancelAim();
