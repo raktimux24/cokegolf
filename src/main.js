@@ -34,6 +34,10 @@ import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
 import { WORLDS, worldOf } from './worlds.js';
 import { cheerFor } from './cheers.js';
+import { BallLooks } from './looks/ball-looks.js';
+import { Celebrations } from './looks/celebrations.js';
+import { LookPicker } from './looks/look-picker.js';
+import { lookIcon } from './looks/icons.js';
 import { MAX_HOLE_STROKES, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
 
 // Phones and tablets: the finger is the main pointer. Touch laptops keep the computer setup,
@@ -119,26 +123,16 @@ function setLook(look) {
 const particles = new ParticleSystem(scene);
 const physics = new GolfPhysics();
 const ghostRecorder = new GhostRecorder();
-const ghostPlayer = new GhostPlayer(scene);
+const celebrations = new Celebrations(scene, particles);
+const ghostPlayer = new GhostPlayer(scene, celebrations);
 const allHoles = createCourseHoles();
 let holes = [...allHoles];
 
-// Golf ball with crisp white finish and subtle orange equator stripe for spin visibility!
+// The ball itself comes from the look the player picked
 const ballGroup = new THREE.Group();
-const ballMesh = new THREE.Mesh(
-  new THREE.IcosahedronGeometry(BALL_RADIUS, 2),
-  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.05 })
-);
-ballMesh.castShadow = true;
-ballMesh.receiveShadow = true;
-ballGroup.add(ballMesh);
-
-const ballStripe = new THREE.Mesh(
-  new THREE.TorusGeometry(BALL_RADIUS * 0.99, 0.014, 6, 18),
-  new THREE.MeshStandardMaterial({ color: 0xf2600c, roughness: 0.35 })
-);
-ballGroup.add(ballStripe);
 scene.add(ballGroup);
+const looks = new BallLooks(scene, ballGroup);
+const lookPicker = new LookPicker({ scene, camera, looks, celebrations });
 
 // ---------------- 3D Aiming Direction Line & Power Ring ----------------
 const aimGroup = new THREE.Group();
@@ -355,6 +349,7 @@ function mapButtonLabel() {
 }
 
 function startGameSession(mode, nickname) {
+  lookPicker.close();
   if (mode === 'map') {
     startOnMap(nickname);
     return;
@@ -373,6 +368,7 @@ function startGameSession(mode, nickname) {
     mode: gameMode,
     dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
     beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
+    look: looks.code,
   });
   // A one-hole challenge starts on that hole; the rest of the round follows
   const challengeIdx = holes.findIndex((h) => h.id === activeChallenge?.holeId);
@@ -485,6 +481,7 @@ function prepareHoleShare(hole, holeStrokes, keyframes) {
       holeId: hole.id,
       strokes: holeStrokes,
       keyframes,
+      look: looks.code,
       beat: holeStrokes < challengeStrokesOn(hole) && activeChallenge.holeId ? rivalGhostId() : undefined,
     },
     text: buildHoleShareText(hole, holeStrokes, serverOnline ? challengeLink(id) : null),
@@ -657,7 +654,11 @@ const uiActions = {
 };
 const ui = new GameUI(uiActions);
 
-const holeMap = new HoleMap(allHoles, { onPlay: playFromMap, onClose: performReturnToMenu });
+const holeMap = new HoleMap(allHoles, {
+  onPlay: playFromMap,
+  onClose: performReturnToMenu,
+  ballPicture: () => lookIcon(looks.look.skin),
+});
 
 function alignCameraToCup(snapImmediate = false) {
   const hole = holes[currentHoleIdx];
@@ -723,6 +724,7 @@ function loadHole(index) {
   currentHoleIdx = index;
   const hole = holes[index];
   clearSplash();
+  celebrations.clear();
   holeShare = null;
   setLook((gameMode === 'map' ? worldOf(hole.id) : WORLDS[0]).look);
   ui.setChallengePillVisible(
@@ -1305,7 +1307,7 @@ function animate() {
 
     if (events.sunk) {
       sound.playCupDrop(strokes, hole.par);
-      particles.burstConfetti(physics.pos);
+      celebrations.play(looks.look.celebration, physics.pos);
       scores[currentHoleIdx] = strokes;
       const recordedFrames = ghostRecorder.finish({
         x: hole.cup.x,
@@ -1386,6 +1388,8 @@ function animate() {
         }
       }
     }
+  } else if (lookPicker.isOpen) {
+    lookPicker.update(dt, elapsed);
   } else if (gameState === 'title') {
     // Cinematic slow alpine fly-around on title screen showing snow-capped peaks & sky
     const a = elapsed * 0.2;
@@ -1406,6 +1410,10 @@ function animate() {
     physics.step(hole, dt);
     ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
   }
+
+  looks.update(dt, physics.pos, physics.moving && ballGroup.visible);
+  ghostPlayer.updateLook(dt);
+  celebrations.update(dt);
 
   renderer.render(scene, camera);
 }

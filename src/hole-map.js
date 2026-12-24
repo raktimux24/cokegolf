@@ -36,9 +36,9 @@ export function starRow(count) {
 
 // The full-screen map: a path up the mountain with one stop per hole
 export class HoleMap {
-  constructor(holes, { onPlay, onClose }) {
+  constructor(holes, { onPlay, onClose, ballPicture }) {
     this.holes = holes;
-    this.cb = { onPlay, onClose };
+    this.cb = { onPlay, onClose, ballPicture };
     this.selectedId = 1;
     this.ballAt = null; // The hole the ball rests on
     this.resumeId = null; // The hole left half played, if any
@@ -127,6 +127,7 @@ export class HoleMap {
     this.stopEls = new Map(this.stops.map((stop) => [stop.hole.id, this.addStop(stop)]));
     this.ball = document.createElement('div');
     this.ball.className = 'map-ball';
+    this.ball.innerHTML = this.cb.ballPicture();
     this.el.scene.append(this.ball);
 
     this.refresh();

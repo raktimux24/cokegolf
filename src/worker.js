@@ -6,6 +6,7 @@ import {
   getSecondsUntilNextUtcMidnight,
   getUtcDateString,
 } from './shared/course-data.js';
+import { lookCode, parseLook } from './shared/looks.js';
 
 const MAX_GHOST_KEYFRAMES = 450;
 const RATE_LIMIT_WINDOW_SEC = 3600;
@@ -150,9 +151,9 @@ async function handleGetGhosts(env, url) {
     return jsonResponse({ error: 'Invalid holeId' }, 400);
   }
 
+  // Every column, so ghosts still load on a database that doesn't have the look column yet
   const bestRow = await env.DB.prepare(
-    `SELECT run_id, nickname, strokes, points, duration_ms, keyframes_json
-     FROM hole_ghosts
+    `SELECT * FROM hole_ghosts
      WHERE mode = ? AND daily_date = ? AND hole_id = ?
      ORDER BY points DESC, strokes ASC, duration_ms ASC
      LIMIT 1`
@@ -163,8 +164,7 @@ async function handleGetGhosts(env, url) {
   let challengeRow = null;
   if (challengeId && ID_PATTERN.test(challengeId)) {
     challengeRow = await env.DB.prepare(
-      `SELECT run_id, nickname, strokes, points, duration_ms, keyframes_json
-       FROM hole_ghosts
+      `SELECT * FROM hole_ghosts
        WHERE run_id = ? AND hole_id = ?
        LIMIT 1`
     )
@@ -181,6 +181,7 @@ async function handleGetGhosts(env, url) {
         strokes: row.strokes,
         points: row.points,
         durationMs: row.duration_ms,
+        look: row.look || '',
         keyframes: JSON.parse(row.keyframes_json),
       };
     } catch {
@@ -260,6 +261,22 @@ function acceptedDailyDate(raw) {
 
 function isValidStrokeCount(strokes) {
   return Number.isInteger(strokes) && strokes >= 1 && strokes <= MAX_HOLE_STROKES;
+}
+
+// Dresses the ghosts just saved in their owner's look. Kept apart from saving them, so a problem here
+// never costs the player their round, even if the look column isn't there yet
+async function saveGhostLook(env, runId, holeIds, rawLook) {
+  const look = lookCode(parseLook(rawLook));
+  if (!look || holeIds.length === 0) return;
+  try {
+    await env.DB.prepare(
+      `UPDATE hole_ghosts SET look = ? WHERE run_id = ? AND hole_id IN (${holeIds.map(() => '?').join(', ')})`
+    )
+      .bind(look, runId, ...holeIds)
+      .run();
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'ghost_look_error', message: err?.message }));
+  }
 }
 
 // Notes that a ghost was beaten, after checking the scores against the stored ones. A problem here
@@ -373,6 +390,7 @@ async function handlePostHoleGhost(request, env) {
   if (!meta?.changes) {
     return jsonResponse({ error: 'Ghost already saved' }, 409);
   }
+  await saveGhostLook(env, id, [def.id], body?.look);
 
   await recordGhostWin(env, body?.beat, async (beatenId) => {
     const beaten = await env.DB.prepare(
@@ -561,6 +579,7 @@ async function handlePostRun(request, env) {
   }
 
   await env.DB.batch(statements);
+  await saveGhostLook(env, runId, verifiedGhosts.map((g) => g.holeId), body?.look);
 
   await recordGhostWin(env, body?.beat, async (beatenId) => {
     const beaten = await env.DB.prepare(

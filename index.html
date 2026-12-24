@@ -26,6 +26,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles.css" />
   <link rel="stylesheet" href="/src/hole-map.css" />
+  <link rel="stylesheet" href="/src/looks/looks.css" />
 </head>
 <body>
   <div id="canvas-container"></div>
@@ -181,6 +182,16 @@
         <label for="input-nickname" class="handle-label">PLAYER HANDLE</label>
         <input id="input-nickname" class="handle-input" type="text" maxlength="12" minlength="3" placeholder="AlpineAce" spellcheck="false" autocomplete="nickname" />
       </div>
+
+      <!-- Ball Look: opens the picker in src/looks -->
+      <button id="btn-looks" class="looks-btn" type="button">
+        <span class="looks-btn-icon"></span>
+        <span class="looks-btn-text">
+          <span class="looks-btn-label">Your look</span>
+          <span class="looks-btn-names"></span>
+        </span>
+        <span class="looks-btn-change">Change</span>
+      </button>
 
       <!-- Mode Selector -->
       <div class="mode-grid">

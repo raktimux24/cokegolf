@@ -168,11 +168,18 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: linear-gradient(transparent 41%, var(--brand) 41% 59%, transparent 59%), #fff;
-  border: 1.5px solid rgba(26, 36, 51, 0.35);
   translate: -27px 21px;
   pointer-events: none;
   z-index: 2;
+}
+
+/* The drawing of a ball has a quarter of its width as space around it */
+.map-ball svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+  margin: -4px;
+  filter: drop-shadow(0 0 1px rgba(26, 36, 51, 0.7));
 }
 
 /* ---------------- Stars ---------------- */
