@@ -42,13 +42,22 @@ function createBumperMesh(x, y, z, r = 0.36) {
   return g;
 }
 
-function createSlidingGateVisual(group, trackWidth, halfW, halfD, yPos, zPos) {
-  const track = new THREE.Mesh(
-    new THREE.BoxGeometry(trackWidth, 0.02, 0.14),
-    MATS.timberDark
-  );
-  track.position.set(0, yPos + 0.01, zPos);
-  group.add(track);
+// surfaceFn bends the track to a curved surface, such as the ice trough on hole 14
+function createSlidingGateVisual(group, trackWidth, halfW, halfD, yPos, zPos, surfaceFn = null) {
+  const pieces = surfaceFn ? 10 : 1;
+  const pieceW = trackWidth / pieces;
+  for (let i = 0; i < pieces; i++) {
+    const x0 = -trackWidth / 2 + i * pieceW;
+    const y0 = surfaceFn ? surfaceFn(x0, zPos) : yPos;
+    const y1 = surfaceFn ? surfaceFn(x0 + pieceW, zPos) : yPos;
+    const track = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.hypot(pieceW, y1 - y0), 0.02, 0.14),
+      MATS.timberDark
+    );
+    track.position.set(x0 + pieceW / 2, (y0 + y1) / 2 + 0.01, zPos);
+    track.rotation.z = Math.atan2(y1 - y0, pieceW);
+    group.add(track);
+  }
 
   const g = new THREE.Group();
   const block = new THREE.Mesh(
@@ -193,19 +202,19 @@ export function createHole11() {
 
 // ============================================================================
 // HOLE 12: RAPID CROSSING (Par 4 — Very Hard)
-// Two mountain streams, staggered narrow arched bridges & mid-island sliding gate
+// Two mountain streams, staggered arched bridges, railed shorelines & mid-island sliding gate
 // ============================================================================
 export function createHole12() {
   const minX = -2.35;
   const maxX = 2.35;
 
   // South tee bank: z in [5.4, 9.2]
-  // Bridge 1 (left): cx = -1.2, z in [1.4, 5.6], hw = 0.56
+  // Bridge 1 (left): z in [1.4, 5.6]
   // Mid island: z in [-1.6, 1.6]
-  // Bridge 2 (right): cx = +1.2, z in [-5.6, -1.4], hw = 0.56
+  // Bridge 2 (right): z in [-5.6, -1.4]
   // North green: z in [-9.4, -5.4]
-  const b1 = { cx: -1.2, cz: 3.5, hw: 0.56, hl: 2.1, h: 0.38 };
-  const b2 = { cx: 1.2, cz: -3.5, hw: 0.56, hl: 2.1, h: 0.38 };
+  const b1 = { cx: -0.75, cz: 3.5, hw: 0.88, hl: 2.1, h: 0.38 };
+  const b2 = { cx: 0.75, cz: -3.5, hw: 0.88, hl: 2.1, h: 0.38 };
 
   function bHeight(b, z) {
     const dz = Math.max(-b.hl, Math.min(b.hl, z - b.cz));
@@ -218,8 +227,8 @@ export function createHole12() {
     return { x: 0, y: 1 / len, z: -dhdz / len };
   }
 
-  const tee = { x: 0.6, z: 7.9 };
-  const cup = { x: -0.9, z: -7.9 };
+  const tee = { x: -0.4, z: 7.9 };
+  const cup = { x: -0.3, z: -7.9 };
 
   const walls = [
     // South bank
@@ -229,7 +238,7 @@ export function createHole12() {
     // Bridge 1 curbs
     { x1: b1.cx - b1.hw, z1: b1.cz + b1.hl, x2: b1.cx - b1.hw, z2: b1.cz - b1.hl, restitution: 0.74, material: 'wood' },
     { x1: b1.cx + b1.hw, z1: b1.cz + b1.hl, x2: b1.cx + b1.hw, z2: b1.cz - b1.hl, restitution: 0.74, material: 'wood' },
-    // Mid island side rails (front/back open to water except bridge landings!)
+    // Mid island side rails
     { x1: minX, z1: 1.6, x2: minX, z2: -1.6, restitution: 0.74, material: 'wood' },
     { x1: maxX, z1: 1.6, x2: maxX, z2: -1.6, restitution: 0.74, material: 'wood' },
     // Bridge 2 curbs
@@ -241,7 +250,20 @@ export function createHole12() {
     { x1: minX, z1: -9.4, x2: maxX, z2: -9.4, restitution: 0.74, material: 'wood' },
   ];
 
-  const midGate = { x: 0, z: 0, halfW: 0.76, halfD: 0.22, restitution: 0.82, material: 'wood', vx: 0, vz: 0 };
+  // Shoreline rails: a wide miss bounces back instead of splashing. The gap beside a bridge is open water,
+  // except where the ball has to cross the island from one bridge to the next
+  const shoreRails = [
+    { z: 5.4, b: b1, gap: 0.4 },
+    { z: 1.6, b: b1, gap: 0.4 },
+    { z: -1.6, b: b2, gap: 0 },
+    { z: -5.4, b: b2, gap: 0.4 },
+  ].flatMap(({ z, b, gap }) => [
+    { x1: minX, z1: z, x2: b.cx - b.hw - gap, z2: z, restitution: 0.74, material: 'wood' },
+    { x1: b.cx + b.hw + gap, z1: z, x2: maxX, z2: z, restitution: 0.74, material: 'wood' },
+  ]).filter((w) => w.x2 - w.x1 > 0.2);
+  walls.push(...shoreRails);
+
+  const midGate = { x: 0, z: 0, halfW: 0.52, halfD: 0.22, restitution: 0.82, material: 'wood', vx: 0, vz: 0 };
 
   return {
     id: 12,
@@ -250,7 +272,7 @@ export function createHole12() {
     tee,
     cup,
     walls,
-    circles: [{ x: 0.2, z: -7.1, r: 0.36, restitution: 0.9, material: 'wood' }],
+    circles: [{ x: 0.75, z: -7.4, r: 0.36, restitution: 0.9, material: 'wood' }],
     movingBoxes: [midGate],
     windmill: null,
     cameraPreset: { yaw: 0.18, pitch: 0.44, dist: 9.8 },
@@ -289,6 +311,8 @@ export function createHole12() {
       group.add(buildRail(maxX + 0.08, -5.4, maxX + 0.08, -9.48, flat));
       group.add(buildRail(minX - 0.08, -9.48, maxX + 0.08, -9.48, flat));
 
+      shoreRails.forEach((w) => group.add(buildRail(w.x1, w.z1, w.x2, w.z2, flat, 0.24, 0.16, 2)));
+
       group.add(buildBridge(b1.cx, b1.cz, b1.hw, b1.hl, b1.h));
       group.add(buildBridge(b2.cx, b2.cz, b2.hw, b2.hl, b2.h));
 
@@ -298,7 +322,7 @@ export function createHole12() {
       group.add(s2.group);
 
       const gateMesh = createSlidingGateVisual(group, maxX * 2 - 0.1, midGate.halfW, midGate.halfD, 0, 0);
-      group.add(createBumperMesh(0.2, 0, -7.1, 0.36));
+      group.add(createBumperMesh(0.75, 0, -7.4, 0.36));
 
       const { group: tcGroup, flagGroup, flagMesh } = buildTeeAndCup(tee, cup, flat);
       group.add(tcGroup);
@@ -318,8 +342,8 @@ export function createHole12() {
           flagMesh.rotation.y = Math.sin(elapsed * 3.9) * 0.16;
           s1.update(dt, elapsed);
           s2.update(dt, elapsed);
-          const amp = 1.4;
-          const freq = 1.85;
+          const amp = 1.35;
+          const freq = 1.15;
           midGate.x = Math.sin(elapsed * freq) * amp;
           midGate.vx = Math.cos(elapsed * freq) * amp * freq;
           gateMesh.position.x = midGate.x;
@@ -330,8 +354,8 @@ export function createHole12() {
 }
 
 // ============================================================================
-// HOLE 13: TWIN CYCLONE (Par 4 — VERY, VERY DIFFICULT!)
-// Two counter-rotating fast windmills + narrow gates + slick glacial ice + bumpers
+// HOLE 13: TWIN CYCLONE (Par 4 — Very Hard)
+// Two counter-rotating windmills + slick glacial ice + bumpers
 // ============================================================================
 export function createHole13() {
   const minX = -1.95;
@@ -341,7 +365,7 @@ export function createHole13() {
 
   const wm1Z = 2.2;
   const wm2Z = -3.4;
-  const gateHalfW = 0.56; // Tight archway!
+  const gateHalfW = 0.68;
   const pillarHalfD = 0.52;
 
   function heightAt(x, z) {
@@ -384,12 +408,11 @@ export function createHole13() {
   const circles = [
     { x: -0.92, z: -0.6, r: 0.34, restitution: 0.94, material: 'wood' },
     { x: 0.92, z: -0.6, r: 0.34, restitution: 0.94, material: 'wood' },
-    { x: 0.0, z: -6.3, r: 0.32, restitution: 0.92, material: 'wood' },
   ];
 
-  // Fast counter-rotating windmills!
-  const wm1 = { z: wm1Z + 1.22, hubX: 0, hubY: 1.62, bladeLength: 1.54, bladeHalfW: 0.17, angle: 0.3, speed: 1.52 };
-  const wm2 = { z: wm2Z + 1.22, hubX: 0, hubY: 1.62, bladeLength: 1.54, bladeHalfW: 0.17, angle: 1.1, speed: -1.68 };
+  // Counter-rotating windmills
+  const wm1 = { z: wm1Z + 1.22, hubX: 0, hubY: 1.62, bladeLength: 1.54, bladeHalfW: 0.17, angle: 0.3, speed: 1.25 };
+  const wm2 = { z: wm2Z + 1.22, hubX: 0, hubY: 1.62, bladeLength: 1.54, bladeHalfW: 0.17, angle: 1.1, speed: -1.4 };
 
   return {
     id: 13,
@@ -477,27 +500,28 @@ export function createHole13() {
 }
 
 // ============================================================================
-// HOLE 14: ICEBERG GAUNTLET (Par 5 — VERY, VERY DIFFICULT!)
-// Unrailed narrow crowned ice causeway over freezing lake + 3 fast sliding gates!
+// HOLE 14: ICEBERG GAUNTLET (Par 5 — Very Hard)
+// Unrailed ice causeway over a freezing lake + 2 sliding gates
 // ============================================================================
 export function createHole14() {
   // South tee island: x in [-1.8, 1.8], z in [6.4, 9.2]
-  // Unrailed narrow crowned icy causeway: x in [-1.15, 1.15], z in [-5.8, 6.4] (NO side walls! Water on both sides!)
+  // Unrailed icy causeway: z in [-5.8, 6.4] (NO side walls! Water on both sides!)
   // North green island: x in [-2.1, 2.1], z in [-9.6, -5.8]
-  const causeHalfW = 1.15;
+  const causeHalfW = 1.6;
 
-  // Subtle outward-sloping crown on the ice causeway (pushes off-center balls gently toward the freezing water!)
+  // Shallow trough along the ice: the middle is the low line, so a slightly crooked shot drifts back
+  // to it instead of sliding into the lake
   function heightAt(x, z) {
     if (z > 6.2 || z < -5.6) return 0;
     const blend = Math.min(1, (6.2 - z) / 1.2, (z + 5.6) / 1.2);
     const xn = Math.min(1, Math.abs(x) / causeHalfW);
-    return blend * 0.18 * (1 - xn * xn);
+    return blend * 0.16 * xn * xn;
   }
 
   function normalAt(x, z) {
     if (z > 6.2 || z < -5.6) return { x: 0, y: 1, z: 0 };
     const blend = Math.min(1, (6.2 - z) / 1.2, (z + 5.6) / 1.2);
-    const dhdx = -blend * 0.36 * (x / (causeHalfW * causeHalfW));
+    const dhdx = (blend * 0.32 * x) / (causeHalfW * causeHalfW);
     const len = Math.hypot(dhdx, 1);
     return { x: -dhdx / len, y: 1 / len, z: 0 };
   }
@@ -517,14 +541,13 @@ export function createHole14() {
   ];
 
   const circles = [
-    { x: -0.78, z: -6.8, r: 0.32, restitution: 0.94, material: 'wood' },
-    { x: 0.78, z: -6.8, r: 0.32, restitution: 0.94, material: 'wood' },
+    { x: -1.15, z: -6.8, r: 0.32, restitution: 0.94, material: 'wood' },
+    { x: 1.15, z: -6.8, r: 0.32, restitution: 0.94, material: 'wood' },
   ];
 
-  // 3 fast sliding sawmill gates patrolling across the unrailed ice causeway!
-  const g1 = { x: 0, z: 3.6, halfW: 0.52, halfD: 0.18, restitution: 0.85, material: 'wood', vx: 0, vz: 0 };
-  const g2 = { x: 0, z: 0.2, halfW: 0.56, halfD: 0.18, restitution: 0.85, material: 'wood', vx: 0, vz: 0 };
-  const g3 = { x: 0, z: -3.2, halfW: 0.52, halfD: 0.18, restitution: 0.85, material: 'wood', vx: 0, vz: 0 };
+  // Two sliding sawmill gates patrol the ice, with room between them to stop and take aim again
+  const g1 = { x: 0, z: 2.6, halfW: 0.42, halfD: 0.18, restitution: 0.85, material: 'wood', vx: 0, vz: 0 };
+  const g2 = { x: 0, z: -2.4, halfW: 0.42, halfD: 0.18, restitution: 0.85, material: 'wood', vx: 0, vz: 0 };
 
   return {
     id: 14,
@@ -534,7 +557,7 @@ export function createHole14() {
     cup,
     walls,
     circles,
-    movingBoxes: [g1, g2, g3],
+    movingBoxes: [g1, g2],
     windmill: null,
     cameraPreset: { yaw: 0.16, pitch: 0.42, dist: 9.2 },
     surfaceAt(x, z) {
@@ -556,7 +579,7 @@ export function createHole14() {
       group.add(buildContouredFairway(-1.8, 1.8, 6.4, 9.2, flat, 6));
       group.add(buildContouredFairway(-2.1, 2.1, -9.6, -5.8, flat, 8));
 
-      // Crowned low-poly glacial ice causeway
+      // Low-poly glacial ice causeway
       const iceGeo = new THREE.PlaneGeometry(causeHalfW * 2, 12.2, 10, 26);
       iceGeo.rotateX(-Math.PI / 2);
       iceGeo.translate(0, 0, 0.3);
@@ -587,6 +610,18 @@ export function createHole14() {
       iceBase.position.set(0, -0.26, 0.3);
       group.add(iceBase);
 
+      // The raised edges of the trough, closing the side of the slab
+      const lipSteps = 16;
+      for (let i = 0; i < lipSteps; i++) {
+        const z = -5.8 + ((i + 0.5) * 12.2) / lipSteps;
+        const top = heightAt(causeHalfW, z);
+        [-1, 1].forEach((side) => {
+          const lip = new THREE.Mesh(new THREE.BoxGeometry(0.07, top + 0.5, 12.2 / lipSteps), iceBase.material);
+          lip.position.set(side * (causeHalfW + 0.03), (top - 0.5) / 2, z);
+          group.add(lip);
+        });
+      }
+
       // End island rails only
       walls.forEach((w) => group.add(buildRail(w.x1, w.z1, w.x2, w.z2, flat)));
 
@@ -594,9 +629,8 @@ export function createHole14() {
       const lake = buildStream(0.3, 13.4);
       group.add(lake.group);
 
-      const m1 = createSlidingGateVisual(group, causeHalfW * 2, g1.halfW, g1.halfD, 0.16, g1.z);
-      const m2 = createSlidingGateVisual(group, causeHalfW * 2, g2.halfW, g2.halfD, 0.16, g2.z);
-      const m3 = createSlidingGateVisual(group, causeHalfW * 2, g3.halfW, g3.halfD, 0.16, g3.z);
+      const m1 = createSlidingGateVisual(group, causeHalfW * 2, g1.halfW, g1.halfD, 0, g1.z, heightAt);
+      const m2 = createSlidingGateVisual(group, causeHalfW * 2, g2.halfW, g2.halfD, 0, g2.z, heightAt);
 
       circles.forEach((c) => group.add(createBumperMesh(c.x, 0, c.z, c.r)));
 
@@ -624,16 +658,13 @@ export function createHole14() {
         update(dt, elapsed) {
           flagMesh.rotation.y = Math.sin(elapsed * 4.6) * 0.2;
           lake.update(dt, elapsed);
-          const amp = 0.65;
-          g1.x = Math.sin(elapsed * 2.15) * amp;
-          g1.vx = Math.cos(elapsed * 2.15) * amp * 2.15;
-          g2.x = -Math.sin(elapsed * 2.4 + 1.0) * amp;
-          g2.vx = -Math.cos(elapsed * 2.4 + 1.0) * amp * 2.4;
-          g3.x = Math.sin(elapsed * 2.25 + 2.1) * amp;
-          g3.vx = Math.cos(elapsed * 2.25 + 2.1) * amp * 2.25;
+          const amp = 0.95;
+          g1.x = Math.sin(elapsed * 1.2) * amp;
+          g1.vx = Math.cos(elapsed * 1.2) * amp * 1.2;
+          g2.x = -Math.sin(elapsed * 1.35 + 1.0) * amp;
+          g2.vx = -Math.cos(elapsed * 1.35 + 1.0) * amp * 1.35;
           m1.position.x = g1.x;
           m2.position.x = g2.x;
-          m3.position.x = g3.x;
         },
       };
     },
@@ -641,23 +672,26 @@ export function createHole14() {
 }
 
 // ============================================================================
-// HOLE 15: DEVIL'S SUMMIT (Par 5 — EXTREME FINALE — VERY, VERY DIFFICULT!)
-// Ice launch -> unrailed narrow gorge bridge -> pinball bumpers & fast gate ->
-// high-speed windmill -> steep cliffside summit crown island with open water drop!
+// HOLE 15: DEVIL'S SUMMIT (Par 5 — the finale)
+// Ice launch -> unrailed gorge bridge -> pinball bumpers & gate -> windmill ->
+// railed ramp to a cliffside summit
 // ============================================================================
 export function createHole15() {
   const minX = -2.0;
   const maxX = 2.0;
 
   // Stage 1: South elevated ice tee (z in [6.8, 10.2], drops from y=0.45 down to 0)
-  // Stage 2: Unrailed narrow plank bridge over gorge (z in [3.0, 6.8], hw = 0.58, NO side rails!)
-  const br = { cx: 0, cz: 4.9, hw: 0.58, hl: 1.95, h: 0.28 };
-  // Stage 3: Mid pinball + sliding gate + high-speed windmill fairway (z in [-4.4, 3.0])
+  // Stage 2: Unrailed plank bridge over gorge (z in [3.0, 6.8], NO side rails!)
+  const br = { cx: 0, cz: 4.9, hw: 1.25, hl: 1.95, h: 0.28 };
+  // Stage 3: Mid pinball + sliding gate + windmill fairway (z in [-4.4, 3.0])
   const wmZ = -3.4;
-  const gateHalfW = 0.54;
+  const gateHalfW = 0.72;
   const pillarHalfD = 0.52;
-  // Stage 4: Steep narrow summit ramp (z in [-7.2, -4.4], hw = 0.92, climbs 0 -> 0.85, NO side rails!)
-  //          leading to small elevated cliffside cup island (z in [-9.8, -7.2], hw = 1.25, only back wall!)
+  // Stage 4: Railed summit ramp (z in [-7.2, -4.4], climbs 0 -> 0.62) leading to an elevated cliffside
+  //          cup island (z in [-9.8, -7.2], an open drop on each side before the cup)
+  const rampHalfW = 1.1;
+  const summitHalfW = 1.7;
+  const summitH = 0.62;
 
   function southHeight(z) {
     if (z >= 9.2) return 0.42;
@@ -686,14 +720,14 @@ export function createHole15() {
 
   function summitHeight(z) {
     if (z >= -4.4) return 0;
-    if (z <= -7.2) return 0.82;
+    if (z <= -7.2) return summitH;
     const t = (-4.4 - z) / 2.8;
-    return 0.82 * 0.5 * (1 - Math.cos(Math.PI * t));
+    return summitH * 0.5 * (1 - Math.cos(Math.PI * t));
   }
   function summitNormal(z) {
     if (z >= -4.4 || z <= -7.2) return { x: 0, y: 1, z: 0 };
     const t = (-4.4 - z) / 2.8;
-    const dhdz = (-0.82 * Math.PI * 0.5 * Math.sin(Math.PI * t)) / 2.8;
+    const dhdz = (-summitH * Math.PI * 0.5 * Math.sin(Math.PI * t)) / 2.8;
     const len = Math.hypot(1, dhdz);
     return { x: 0, y: 1 / len, z: -dhdz / len };
   }
@@ -707,7 +741,7 @@ export function createHole15() {
     { x1: -1.7, z1: 10.2, x2: -1.7, z2: 6.8, restitution: 0.74, material: 'wood' },
     { x1: 1.7, z1: 10.2, x2: 1.7, z2: 6.8, restitution: 0.74, material: 'wood' },
 
-    // Mid fairway outer walls (bridge & summit ramp have NO side rails!)
+    // Mid fairway outer walls (the bridge has NO side rails!)
     { x1: minX, z1: 3.0, x2: minX, z2: -4.4, restitution: 0.76, material: 'wood' },
     { x1: maxX, z1: 3.0, x2: maxX, z2: -4.4, restitution: 0.76, material: 'wood' },
 
@@ -719,23 +753,33 @@ export function createHole15() {
     { x1: gateHalfW, z1: wmZ + pillarHalfD, x2: gateHalfW, z2: wmZ - pillarHalfD, restitution: 0.78, material: 'stone' },
     { x1: gateHalfW, z1: wmZ - pillarHalfD, x2: maxX, z2: wmZ - pillarHalfD, restitution: 0.78, material: 'stone' },
 
-    // Final cliffside summit backstop ONLY (sides are open drops!)
-    { x1: -1.25, z1: -9.8, x2: 1.25, z2: -9.8, restitution: 0.72, material: 'wood' },
+    // Final cliffside summit backstop
+    { x1: -summitHalfW, z1: -9.8, x2: summitHalfW, z2: -9.8, restitution: 0.72, material: 'wood' },
   ];
 
-  // Tight 4-bumper pinball diamond on mid fairway
+  // Rails along the gorge edges either side of the bridge, up both sides of the summit ramp and beside the cup
+  const edgeRails = [-1, 1].flatMap((side) => [
+    { x1: side * summitHalfW, z1: -9.8, x2: side * summitHalfW, z2: -8.2, restitution: 0.72, material: 'wood' },
+    { x1: side * 1.7, z1: 6.8, x2: side * br.hw, z2: 6.8, restitution: 0.74, material: 'wood' },
+    { x1: side * maxX, z1: 3.0, x2: side * br.hw, z2: 3.0, restitution: 0.74, material: 'wood' },
+    { x1: side * maxX, z1: -4.4, x2: side * rampHalfW, z2: -4.4, restitution: 0.74, material: 'wood' },
+    { x1: side * rampHalfW, z1: -4.4, x2: side * rampHalfW, z2: -7.2, restitution: 0.74, material: 'wood' },
+    { x1: side * rampHalfW, z1: -7.2, x2: side * summitHalfW, z2: -7.2, restitution: 0.72, material: 'wood' },
+  ]);
+  walls.push(...edgeRails);
+
+  // Four pinball bumpers line the mid fairway, leaving a clear lane to the windmill
   const circles = [
-    { x: -0.95, z: 1.6, r: 0.34, restitution: 0.95, material: 'wood' },
-    { x: 0.95, z: 1.6, r: 0.34, restitution: 0.95, material: 'wood' },
-    { x: 0.0, z: 0.45, r: 0.38, restitution: 0.96, material: 'wood' },
-    { x: -1.1, z: -0.9, r: 0.32, restitution: 0.94, material: 'wood' },
-    { x: 1.1, z: -0.9, r: 0.32, restitution: 0.94, material: 'wood' },
+    { x: -1.15, z: 1.6, r: 0.34, restitution: 0.95, material: 'wood' },
+    { x: 1.15, z: 1.6, r: 0.34, restitution: 0.95, material: 'wood' },
+    { x: -1.3, z: -0.2, r: 0.32, restitution: 0.94, material: 'wood' },
+    { x: 1.3, z: -0.2, r: 0.32, restitution: 0.94, material: 'wood' },
   ];
 
-  // Fast sliding gate right in front of the windmill!
-  const bossGate = { x: 0, z: -1.55, halfW: 0.68, halfD: 0.18, restitution: 0.86, material: 'wood', vx: 0, vz: 0 };
+  // Sliding gate right in front of the windmill
+  const bossGate = { x: 0, z: -1.55, halfW: 0.55, halfD: 0.18, restitution: 0.86, material: 'wood', vx: 0, vz: 0 };
 
-  // High-speed alpine boss windmill!
+  // Alpine boss windmill
   const windmill = {
     z: wmZ + 1.22,
     hubX: 0,
@@ -743,7 +787,7 @@ export function createHole15() {
     bladeLength: 1.54,
     bladeHalfW: 0.17,
     angle: 0.4,
-    speed: 1.82,
+    speed: 1.25,
   };
 
   return {
@@ -758,7 +802,7 @@ export function createHole15() {
     windmill,
     cameraPreset: { yaw: 0.28, pitch: 0.46, dist: 10.2 },
     surfaceAt(x, z) {
-      // Unrailed narrow bridge
+      // Unrailed bridge
       if (Math.abs(x) <= br.hw && Math.abs(z - br.cz) <= br.hl) {
         return { height: bridgeHeight(z), normal: bridgeNormal(z), type: 'bridge', friction: 0.56 };
       }
@@ -771,13 +815,13 @@ export function createHole15() {
       if (x >= minX - 0.15 && x <= maxX + 0.15 && z >= -4.4 && z <= 3.0) {
         return { height: 0, normal: { x: 0, y: 1, z: 0 }, type: 'fairway', friction: 0.54 };
       }
-      // Unrailed steep summit ramp
-      if (Math.abs(x) <= 0.92 && z >= -7.2 && z <= -4.4) {
+      // Summit ramp
+      if (Math.abs(x) <= rampHalfW + 0.05 && z >= -7.2 && z <= -4.4) {
         return { height: summitHeight(z), normal: summitNormal(z), type: 'fairway', friction: 0.52 };
       }
       // Small elevated cliffside cup island
-      if (Math.abs(x) <= 1.25 && z >= -9.85 && z <= -7.2) {
-        return { height: 0.82, normal: { x: 0, y: 1, z: 0 }, type: 'fairway', friction: 0.54 };
+      if (Math.abs(x) <= summitHalfW && z >= -9.85 && z <= -7.2) {
+        return { height: summitH, normal: { x: 0, y: 1, z: 0 }, type: 'fairway', friction: 0.54 };
       }
       // Surrounding mountain chasm water!
       return { height: -0.52, normal: { x: 0, y: 1, z: 0 }, type: 'water', friction: 2.0 };
@@ -790,9 +834,9 @@ export function createHole15() {
       group.add(buildContouredFairway(-1.7, 1.7, 6.8, 10.2, (_, z) => southHeight(z), 10));
       // Mid fairway
       group.add(buildContouredFairway(minX, maxX, -4.4, 3.0, flat, 18));
-      // Steep narrow summit ramp + cliffside crown green
-      group.add(buildContouredFairway(-0.92, 0.92, -7.2, -4.4, (_, z) => summitHeight(z), 12));
-      group.add(buildContouredFairway(-1.25, 1.25, -9.8, -7.2, () => 0.82, 8));
+      // Summit ramp + cliffside crown green
+      group.add(buildContouredFairway(-rampHalfW, rampHalfW, -7.2, -4.4, (_, z) => summitHeight(z), 12));
+      group.add(buildContouredFairway(-summitHalfW, summitHalfW, -9.8, -7.2, () => summitH, 8));
 
       // Unrailed arched planks for the gorge bridge (visual planks only — no curbs!)
       const plankCount = 13;
@@ -818,7 +862,8 @@ export function createHole15() {
       group.add(buildRail(1.7, 10.2, 1.7, 6.8, (_, z) => southHeight(z)));
       group.add(buildRail(minX - 0.08, 3.0, minX - 0.08, -4.4, flat));
       group.add(buildRail(maxX + 0.08, 3.0, maxX + 0.08, -4.4, flat));
-      group.add(buildRail(-1.25, -9.8, 1.25, -9.8, () => 0.82));
+      group.add(buildRail(-summitHalfW, -9.8, summitHalfW, -9.8, () => summitH));
+      edgeRails.forEach((w) => group.add(buildRail(w.x1, w.z1, w.x2, w.z2, (_, z) => summitHeight(z), 0.24, 0.16, 2)));
 
       // Two rushing chasms (under bridge AND surrounding the final summit cliff!)
       const s1 = buildStream(4.9, 4.2);
@@ -857,8 +902,8 @@ export function createHole15() {
           flagMesh.rotation.y = Math.sin(elapsed * 5.0) * 0.22;
           s1.update(dt, elapsed);
           s2.update(dt, elapsed);
-          const amp = 1.22;
-          const freq = 2.35;
+          const amp = 1.12;
+          const freq = 1.45;
           bossGate.x = Math.sin(elapsed * freq) * amp;
           bossGate.vx = Math.cos(elapsed * freq) * amp * freq;
           gateMesh.position.x = bossGate.x;
