@@ -1168,8 +1168,9 @@ select {
     calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
 }
 
+/* Sits below the power bar, so neither covers the other */
 .touch .toast {
-  top: calc(66px + var(--safe-top));
+  top: calc(128px + var(--safe-top));
   max-width: calc(100vw - 32px);
 }
 
@@ -1307,10 +1308,8 @@ select {
     width: 44px;
     height: 44px;
   }
-  .touch .toast,
-  .touch .power-panel {
-    top: calc(124px + var(--safe-top));
-  }
+  .touch .power-panel { top: calc(124px + var(--safe-top)); }
+  .touch .toast { top: calc(186px + var(--safe-top)); }
 
   .touch .scorecard-card {
     padding: 20px 16px;
@@ -1345,6 +1344,15 @@ select {
   .touch .lb-table td:nth-child(4):not([colspan]) {
     display: none;
   }
+  /* The name takes the space that's left and shortens before the Race button does */
+  .touch .lb-table td:nth-child(2) {
+    width: 100%;
+    max-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .touch .lb-race-btn { padding: 9px 8px; }
 }
 
 /* Phone on its side: very little height */
@@ -1385,4 +1393,24 @@ select {
     overflow: visible;
     flex-shrink: 0;
   }
+  /* Play Again stays in reach however long the round was */
+  .touch .scorecard-footer {
+    display: flex;
+    flex-wrap: nowrap;
+    position: sticky;
+    bottom: -16px;
+    padding: 10px 0 12px;
+    background: var(--cream);
+  }
+  .touch .scorecard-footer .primary-btn,
+  .touch .scorecard-footer .secondary-btn {
+    font-size: 15px;
+    padding: 10px 16px;
+  }
+}
+
+/* Wide enough on its side for the score and buttons to share one row */
+@media (max-height: 500px) and (min-width: 640px) {
+  .touch .power-panel { top: calc(66px + var(--safe-top)); }
+  .touch .toast { top: calc(128px + var(--safe-top)); }
 }
