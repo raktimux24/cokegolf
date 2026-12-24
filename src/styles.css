@@ -847,6 +847,12 @@ select {
   animation: cardEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.ghost-news-icon {
+  font-size: 44px;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
 .confirm-title {
   font-family: 'Fredoka', sans-serif;
   font-size: 24px;

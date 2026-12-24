@@ -117,6 +117,12 @@ export class GameUI {
       lbBody: document.getElementById('lb-body'),
       lbPlayLabel: document.getElementById('btn-lb-play-label'),
       confirmLeaveOverlay: document.getElementById('confirm-leave-overlay'),
+      playAgainLabel: document.getElementById('btn-play-again-label'),
+      ghostNewsOverlay: document.getElementById('ghost-news-overlay'),
+      ghostNewsTitle: document.getElementById('ghost-news-title'),
+      ghostNewsText: document.getElementById('ghost-news-text'),
+      ghostNewsMore: document.getElementById('ghost-news-more'),
+      btnGhostNewsPlay: document.getElementById('btn-ghost-news-play'),
       iconSoundOn: document.getElementById('icon-sound-on'),
       iconSoundOff: document.getElementById('icon-sound-off'),
     };
@@ -165,6 +171,8 @@ export class GameUI {
     document.getElementById('btn-lb-play-mode').addEventListener('click', () => {
       this.cb.onPlayFromLeaderboard(this.activeLeaderboardMode);
     });
+    this.el.btnGhostNewsPlay.addEventListener('click', () => this.cb.onGhostNewsPlay());
+    document.getElementById('btn-ghost-news-close').addEventListener('click', () => this.cb.onGhostNewsClose());
     document.getElementById('btn-cancel-leave').addEventListener('click', () => this.cb.onCancelLeave());
     document.getElementById('btn-confirm-leave').addEventListener('click', () => this.cb.onConfirmLeave());
     document.getElementById('btn-close-leaderboard').addEventListener('click', () => {
@@ -231,6 +239,7 @@ export class GameUI {
       })
       .join(' • ');
     this.el.dailyHolesPreview.textContent = names || '3 seeded alpine holes';
+    this.el.dailyHolesPreview.textContent += '. One splash ends it.';
     if (dailyInfo.resetsInSeconds > 0) {
       this.el.dailyResetTag.textContent = formatCountdown(dailyInfo.resetsInSeconds);
     }
@@ -268,6 +277,23 @@ export class GameUI {
     this.el.leaderboardOverlay.classList.add('hidden');
     this.el.confirmLeaveOverlay.classList.add('hidden');
     this.el.titleOverlay.classList.remove('hidden');
+  }
+
+  // Tells the player their ghost was beaten. others counts the further players who did it too
+  showGhostNews(win, others, canRaceBack) {
+    const hole = HOLE_BY_ID.get(win.holeId);
+    this.el.ghostNewsTitle.textContent = `${win.nickname} beat your ghost!`;
+    this.el.ghostNewsText.textContent = hole
+      ? `${hole.name} in ${strokesText(win.score)}. You took ${win.ghostScore}.`
+      : `${win.score.toLocaleString()} pts in the ${win.dailyDate ? 'Daily Sprint' : '15-Hole'}. You had ${win.ghostScore.toLocaleString()}.`;
+    this.el.ghostNewsMore.textContent =
+      others > 0 ? `So did ${others} other player${others === 1 ? '' : 's'}.` : '';
+    this.el.btnGhostNewsPlay.textContent = canRaceBack ? 'Win It Back' : "Play Today's Sprint";
+    this.el.ghostNewsOverlay.classList.remove('hidden');
+  }
+
+  hideGhostNews() {
+    this.el.ghostNewsOverlay.classList.add('hidden');
   }
 
   showConfirmLeave(visible) {
@@ -385,7 +411,8 @@ export class GameUI {
     else this.el.btnRoundWhatsApp.removeAttribute('href');
   }
 
-  showScorecard(holes, scores, mode) {
+  // failedHoleIdx is the hole where a splash ended the round, or -1
+  showScorecard(holes, scores, mode, failedHoleIdx) {
     this.el.completeOverlay.classList.add('hidden');
     let totalPar = 0;
     let totalStrokes = 0;
@@ -393,8 +420,11 @@ export class GameUI {
     let playedCount = 0;
     this.el.scorecardBody.innerHTML = '';
 
-    this.el.scorecardTitle.textContent =
-      mode === 'daily' ? 'Daily Sprint Scorecard' : 'Official Scorecard';
+    const ended = failedHoleIdx >= 0;
+    this.el.playAgainLabel.textContent = ended ? 'Try Again' : 'Play Again';
+    this.el.scorecardTitle.textContent = ended
+      ? 'Splash! Round over'
+      : mode === 'daily' ? 'Daily Sprint Scorecard' : 'Official Scorecard';
 
     holes.forEach((h, i) => {
       const hasScore = typeof scores[i] === 'number';
@@ -413,6 +443,14 @@ export class GameUI {
           <td>${h.par}</td>
           <td><strong>${st}</strong></td>
           <td><span class="diff-pill ${pointsClass(st, h.par)}">+${pts}</span></td>
+        `;
+      } else if (i === failedHoleIdx) {
+        tr.innerHTML = `
+          <td><strong>#${h.id}</strong></td>
+          <td>${escapeHtml(h.name)}</td>
+          <td>${h.par}</td>
+          <td>💧</td>
+          <td><span class="diff-pill over">0</span></td>
         `;
       } else {
         tr.innerHTML = `
@@ -443,6 +481,10 @@ export class GameUI {
     this.el.scTotalDiff.innerHTML = `<span class="diff-pill ${totalClass}">${totalPoints.toLocaleString()} pts</span>`;
     this.el.scorecardOverlay.classList.remove('hidden');
     return { totalPoints, totalStrokes, totalPar, rankText };
+  }
+
+  setScorecardNotRanked() {
+    this.el.scorecardGlobalRank.textContent = 'Sink a hole to get on the board';
   }
 
   setScorecardRankResult(rank, mode, isOffline = false) {

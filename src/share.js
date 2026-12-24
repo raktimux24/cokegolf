@@ -2,7 +2,8 @@ import { calculateHolePoints } from './shared/course-data.js';
 
 export const GAME_NAME = 'Beat My Putt';
 
-function holeEmoji(strokes, par) {
+function holeEmoji(strokes, par, isFailed) {
+  if (isFailed) return '💧';
   if (typeof strokes !== 'number') return '⬜';
   if (strokes === 1) return '🕳️';
   const diff = strokes - par;
@@ -33,12 +34,12 @@ export function buildHoleShareText(hole, strokes, link) {
   ].join('\n');
 }
 
-export function buildRoundShareText({ nickname, mode, dailyDate, totalPoints, holes, scores, runId }) {
+export function buildRoundShareText({ nickname, mode, dailyDate, totalPoints, holes, scores, failedHoleIdx, runId }) {
   const modeTitle = mode === 'daily' ? `Daily Sprint (${dailyDate})` : '15-Hole Championship';
   return [
     `⛳ ${GAME_NAME}: ${modeTitle}`,
     `👤 ${nickname}: ${totalPoints.toLocaleString()} pts`,
-    holes.map((h, i) => holeEmoji(scores[i], h.par)).join(''),
+    holes.map((h, i) => holeEmoji(scores[i], h.par, i === failedHoleIdx)).join(''),
     runId
       ? `👻 Race my ghost and beat it: ${challengeLink(runId)}`
       : `Can you beat it? ${window.location.origin}`,
@@ -98,6 +99,7 @@ export function downloadScorecardPng({
   rankLabel,
   holes,
   scores,
+  failedHoleIdx,
   runId,
 }) {
   const canvas = document.createElement('canvas');
@@ -185,6 +187,9 @@ export function downloadScorecardPng({
     if (hasScore) {
       ctx.fillStyle = scores[i] <= h.par ? '#1d6b52' : '#4e6380';
       ctx.fillText(`${scores[i]} st  (+${pts})`, x + 16, y + cardH - 22);
+    } else if (i === failedHoleIdx) {
+      ctx.fillStyle = '#b84300';
+      ctx.fillText('Splash! (0 pts)', x + 16, y + cardH - 22);
     } else {
       ctx.fillStyle = '#8a97a6';
       ctx.fillText('—', x + 16, y + cardH - 22);

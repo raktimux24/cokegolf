@@ -9,11 +9,15 @@ import { GhostRecorder, GhostPlayer } from './ghosts.js';
 import {
   fetchChallengeRun,
   fetchDailyChallenge,
+  fetchGhostWins,
   fetchHoleGhosts,
   fetchLeaderboard,
   getDailyStreak,
   getLocalPbGhost,
-  recordDailyCompletion,
+  isMyGhost,
+  markGhostWinsSeen,
+  recordDailyPlay,
+  rememberMyGhost,
   saveLocalPbGhost,
   saveSharedGhost,
   submitRun,
@@ -180,6 +184,7 @@ let lastLbMode = 'championship';
 let pendingLeaveTarget = null; // null | 'title' | 'championship' | 'daily'
 let splashTimer = null; // Set while the ball is lost in the water, until it's back on the course
 let serverOnline = false; // Challenge links need the server, which previews run without
+let ghostNews = null; // The win over the player's ghost they're being told about
 let holeShare = null; // The ghost of the hole just finished, ready to share
 
 function hasActiveProgress() {
@@ -212,6 +217,7 @@ function performReturnToMenu() {
   gameState = 'title';
   ui.setMode(gameMode);
   ui.showTitle();
+  catchUp();
 }
 
 function performLeaveToMode(mode) {
@@ -296,14 +302,10 @@ function startGameSession(mode, nickname) {
   if (track) ui.showToast(`♪ ${track.title}`);
 }
 
-async function finishRoundAndSubmit() {
+// failedHoleIdx is the hole where a splash ended a Daily round
+async function finishRoundAndSubmit(failedHoleIdx = -1) {
   gameState = 'scorecard';
-  const summary = ui.showScorecard(holes, scores, gameMode);
-
-  if (gameMode === 'daily') {
-    const updatedStreak = recordDailyCompletion(dailyInfo.date);
-    ui.setStreak(updatedStreak.count);
-  }
+  const summary = ui.showScorecard(holes, scores, gameMode, failedHoleIdx);
 
   const holeResults = [];
   holes.forEach((h, i) => {
@@ -324,18 +326,26 @@ async function finishRoundAndSubmit() {
     rankLabel: summary.rankText,
     holes,
     scores: [...scores],
+    failedHoleIdx,
     runId: null,
   };
   const round = lastRoundSummary;
+  if (holeResults.length === 0) {
+    ui.setScorecardNotRanked();
+    ui.setRoundShare(buildRoundShareText(round));
+    return;
+  }
   ui.setRoundShare(null); // Wait for the link, so nobody shares a round without its ghost
 
   const res = await submitRun({
     nickname: playerNickname,
     mode: gameMode,
     dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
-    endedReason: 'completed',
+    endedReason: failedHoleIdx >= 0 ? 'water' : 'completed',
     holeResults,
+    beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
   });
+  if (res.ok) rememberMyGhost(res.runId);
 
   if (lastRoundSummary !== round) return; // Already playing again
   if (res.ok) {
@@ -347,6 +357,11 @@ async function finishRoundAndSubmit() {
   ui.setRoundShare(buildRoundShareText(round));
 }
 
+// The ghost being raced, unless it's the player's own
+function rivalGhostId() {
+  return activeChallenge && !isMyGhost(activeChallenge.id) ? activeChallenge.id : undefined;
+}
+
 // ---------------- Water & Off-Course Penalty ----------------
 const SPLASH_PAUSE_MS = 900;
 
@@ -355,7 +370,8 @@ function clearSplash() {
   splashTimer = null;
 }
 
-// Costs one stroke, then the ball goes back to where the shot was played from
+// Costs one stroke and the ball goes back to where the shot was played from. Water in the Daily is
+// the exception: it ends the round
 function loseBall(hole, inWater) {
   if (inWater) {
     sound.playSplash();
@@ -363,6 +379,15 @@ function loseBall(hole, inWater) {
   }
   cancelAim();
   ballGroup.visible = false;
+  if (inWater && gameMode === 'daily') {
+    ui.showToast('Splash! Round over');
+    splashTimer = setTimeout(() => {
+      splashTimer = null;
+      finishRoundAndSubmit(currentHoleIdx);
+    }, SPLASH_PAUSE_MS);
+    return;
+  }
+
   strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
   ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
   ui.showToast(inWater ? 'Splash! +1 stroke' : 'Off the course! +1 stroke');
@@ -398,21 +423,26 @@ function prepareHoleShare(hole, holeStrokes, keyframes) {
       holeId: hole.id,
       strokes: holeStrokes,
       keyframes,
+      beat: holeStrokes < challengeStrokesOn(hole) && activeChallenge.holeId ? rivalGhostId() : undefined,
     },
     text: buildHoleShareText(hole, holeStrokes, serverOnline ? challengeLink(id) : null),
     uploading: false,
   };
 }
 
-// Only shared ghosts are uploaded, at the moment the player shares
-async function uploadHoleShare() {
+// Ghosts are uploaded only when the player shares one, or beats a friend's and the friend should hear
+async function uploadHoleShare({ byPlayer = true } = {}) {
   const share = holeShare;
-  if (!share || !serverOnline || share.uploading) return;
+  if (!share || !serverOnline) return;
+  share.byPlayer ||= byPlayer;
+  if (share.uploading) return;
   share.uploading = true;
   const saved = await saveSharedGhost(share.ghost);
-  if (!saved) {
+  if (saved) {
+    rememberMyGhost(share.ghost.id);
+  } else {
     share.uploading = false;
-    ui.showToast("Your ghost didn't save. Share again to retry");
+    if (share.byPlayer) ui.showToast("Your ghost didn't save. Share again to retry");
   }
 }
 
@@ -484,9 +514,7 @@ const ui = new GameUI({
       ui.showToast('Could not load challenge ghost');
       return;
     }
-    activeChallenge = challenge;
-    ui.setChallengeBanner(challenge);
-    ui.setMode(challenge.mode);
+    acceptChallenge(challenge);
     startGameSession(challenge.mode, nick);
     ui.showToast(`⚔️ Racing ${challenge.nickname}'s Ghost!`);
   },
@@ -505,6 +533,15 @@ const ui = new GameUI({
     if (!lastRoundSummary) return;
     downloadScorecardPng(lastRoundSummary);
     ui.showToast('Scorecard PNG downloaded!');
+  },
+  onGhostNewsPlay() {
+    const win = ghostNews;
+    closeGhostNews();
+    if (canRaceBack(win)) this.onRaceChallengeId(win.winnerId);
+    else performLeaveToMode('daily');
+  },
+  onGhostNewsClose() {
+    closeGhostNews();
   },
   onRequestMenu() {
     if (gameState === 'playing' && hasActiveProgress()) {
@@ -641,33 +678,76 @@ ui.setDailyPreview(dailyInfo, allHoles);
 ui.populateHoleSelect(holes);
 loadHole(0);
 
+async function loadDailyInfo() {
+  const daily = await fetchDailyChallenge();
+  if (daily && Array.isArray(daily.holeIds)) {
+    dailyInfo = daily;
+    serverOnline = !daily.offline;
+    ui.setDailyPreview(dailyInfo, allHoles);
+    ui.setStreak(getDailyStreak().count);
+  }
+}
+
+function acceptChallenge(challenge) {
+  // Yesterday's daily hole is still one of the 15, so it stays playable there
+  if (challenge.holeId && challenge.mode === 'daily' && challenge.dailyDate !== dailyInfo.date) {
+    challenge.mode = 'championship';
+  }
+  activeChallenge = challenge;
+  ui.setChallengeBanner(challenge);
+  ui.setMode(challenge.mode);
+}
+
+// ---------------- Coming Back to the Game ----------------
+const CATCH_UP_EVERY_MS = 60000;
+let lastCatchUp = -Infinity;
+
+// A finished Daily can't be raced again once its day is over
+function canRaceBack(win) {
+  return !win.dailyDate || win.dailyDate === dailyInfo.date;
+}
+
+function closeGhostNews() {
+  if (ghostNews) markGhostWinsSeen(ghostNews.lastWinId);
+  ghostNews = null;
+  ui.hideGhostNews();
+}
+
+// Runs whenever the player is back on the title screen: today's holes, and news of their ghosts.
+// Phones often bring back a page left open for days, so opening the page isn't the only moment
+async function catchUp() {
+  if (gameState !== 'title' || ghostNews) return;
+  if (performance.now() - lastCatchUp < CATCH_UP_EVERY_MS) return;
+  lastCatchUp = performance.now();
+  if (getUtcDateString() !== dailyInfo.date) await loadDailyInfo();
+  const wins = await fetchGhostWins();
+  if (wins.length === 0 || gameState !== 'title' || activeChallenge) return;
+  const rivals = new Set(wins.map((w) => w.nickname));
+  ghostNews = { ...wins[0], lastWinId: wins[0].id };
+  ui.showGhostNews(ghostNews, rivals.size - 1, canRaceBack(ghostNews));
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) catchUp();
+});
+
 (async function bootstrapCompetitiveState() {
   const challengeParam = new URLSearchParams(window.location.search).get('challenge');
   if (challengeParam) {
     ui.setChallengeLoading(true);
     setTimeout(() => ui.setChallengeLoading(false), 6000); // Never lock anyone out on a bad connection
   }
-  const daily = await fetchDailyChallenge();
-  if (daily && Array.isArray(daily.holeIds)) {
-    dailyInfo = daily;
-    serverOnline = !daily.offline;
-    ui.setDailyPreview(dailyInfo, allHoles);
-  }
+  await loadDailyInfo();
   if (challengeParam) {
     const challenge = await fetchChallengeRun(challengeParam);
     if (challenge) {
-      // Yesterday's daily hole is still one of the 15, so it stays playable there
-      if (challenge.holeId && challenge.mode === 'daily' && challenge.dailyDate !== dailyInfo.date) {
-        challenge.mode = 'championship';
-      }
-      activeChallenge = challenge;
-      ui.setChallengeBanner(challenge);
-      ui.setMode(challenge.mode);
+      acceptChallenge(challenge);
     } else {
       ui.showToast("That ghost couldn't be loaded, but you can still play");
     }
     ui.setChallengeLoading(false);
   }
+  catchUp();
 })();
 
 // ---------------- Pointer & Keyboard Controls ----------------
@@ -949,6 +1029,7 @@ function releaseShot() {
     physics.shoot(shotDirX, shotDirZ, speed);
     ghostRecorder.sample(physics.pos, true);
     strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
+    if (gameMode === 'daily') ui.setStreak(recordDailyPlay(dailyInfo.date).count);
     sound.playPutt(shotPower);
     ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
   }
@@ -1144,6 +1225,7 @@ function animate() {
         keyframes: recordedFrames,
       });
       prepareHoleShare(hole, strokes, recordedFrames);
+      if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
       ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
       gameState = 'holeComplete';
       setTimeout(() => {

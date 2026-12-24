@@ -3,6 +3,8 @@ import { getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js
 const KEY_NICKNAME = 'cokegolf_nickname';
 const KEY_PB_GHOSTS = 'cokegolf_pb_ghosts_v1';
 const KEY_STREAK = 'cokegolf_daily_streak_v1';
+const KEY_MY_GHOSTS = 'cokegolf_my_ghosts_v1';
+const MAX_MY_GHOSTS = 50;
 
 export function sanitizeHandleClient(raw) {
   const clean = String(raw || '')
@@ -55,7 +57,8 @@ export function getDailyStreak() {
   }
 }
 
-export function recordDailyCompletion(utcDate = getUtcDateString()) {
+// One shot in the Daily is enough to keep the streak
+export function recordDailyPlay(utcDate = getUtcDateString()) {
   const yesterday = getUtcDateString(new Date(Date.parse(`${utcDate}T00:00:00Z`) - 86400000));
   const cur = getDailyStreak();
   let nextCount = 1;
@@ -157,6 +160,55 @@ export async function fetchChallengeRun(runId) {
     // ignore
   }
   return null;
+}
+
+// The ghosts this device has put out, and the last win over one of them the player was told about.
+// Nicknames aren't unique, so the IDs are what tells whose ghost it is
+function readMyGhosts() {
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY_MY_GHOSTS) || 'null');
+    if (Array.isArray(data?.ids)) return { ids: data.ids, seenWin: Number(data.seenWin) || 0 };
+  } catch {
+    // start over below
+  }
+  return { ids: [], seenWin: 0 };
+}
+
+function writeMyGhosts(data) {
+  try {
+    localStorage.setItem(KEY_MY_GHOSTS, JSON.stringify(data));
+  } catch {
+    // ignore
+  }
+}
+
+export function isMyGhost(id) {
+  return readMyGhosts().ids.includes(id);
+}
+
+export function rememberMyGhost(id) {
+  const mine = readMyGhosts();
+  if (mine.ids.includes(id)) return;
+  writeMyGhosts({ ...mine, ids: [id, ...mine.ids].slice(0, MAX_MY_GHOSTS) });
+}
+
+export function markGhostWinsSeen(winId) {
+  const mine = readMyGhosts();
+  writeMyGhosts({ ...mine, seenWin: Math.max(mine.seenWin, winId) });
+}
+
+// Wins over this device's ghosts that the player hasn't heard about, newest first
+export async function fetchGhostWins() {
+  const { ids, seenWin } = readMyGhosts();
+  if (ids.length === 0) return [];
+  try {
+    const qs = new URLSearchParams({ ids: ids.join(','), after: String(seenWin) });
+    const res = await fetch(`/api/ghost-wins?${qs.toString()}`);
+    if (res.ok) return (await res.json()).wins || [];
+  } catch {
+    // ignore
+  }
+  return [];
 }
 
 // Saves one hole's ghost for a challenge link. keepalive lets the upload finish even though the
