@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { MATS } from '../holes.js';
 import { colorFaces, groundHeight, mergeColored, mulberry32, paintedMesh, scatter } from './low-poly.js';
 
-const SNOW = 0xf4f9ff;
-const SNOW_SHADE = 0xdce9f6;
+// Snow bounces more light than anything else here. Above 1 it stays white under the soft winter sun
+const lit = (hex, strength) => new THREE.Color(hex).multiplyScalar(strength);
+const SNOW = lit(0xf4f9ff, 1.75);
+const SNOW_SHADE = lit(0xdce9f6, 1.5);
+const SNOW_DRIFT = lit(0xe8f2fb, 1.6);
 const ICE = 0xbfe6f7;
 const ICE_DEEP = 0x8fcdea;
 const ROCK = 0x7c8ca3;
@@ -117,7 +120,7 @@ function snowGround() {
   const geo = new THREE.PlaneGeometry(240, 240, 38, 38).rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
-  return colorFaces(geo, () => (rand() > 0.5 ? SNOW : rand() > 0.4 ? SNOW_SHADE : 0xe8f2fb));
+  return colorFaces(geo, () => (rand() > 0.5 ? SNOW : rand() > 0.4 ? SNOW_SHADE : SNOW_DRIFT));
 }
 
 function pineSpots() {

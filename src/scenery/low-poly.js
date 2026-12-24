@@ -21,7 +21,8 @@ export function groundHeight(x, z) {
   );
 }
 
-// Gives every triangle one color. pick gets the middle of the triangle and how far it faces up (-1 to 1)
+// Gives every triangle one color. pick gets the middle of the triangle and how far it faces up (-1 to 1),
+// and answers with a hex number or a THREE.Color
 export function colorFaces(geometry, pick) {
   const geo = geometry.index ? geometry.toNonIndexed() : geometry;
   geo.computeVertexNormals();
