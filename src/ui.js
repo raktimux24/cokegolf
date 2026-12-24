@@ -3,6 +3,8 @@ import { whatsAppLink } from './share.js';
 import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
 import { starRow } from './hole-map.js';
 import { progress } from './progress.js';
+import { MAPS } from './worlds.js';
+import { recordText, secondsText } from './records.js';
 
 export { calculateHolePoints };
 
@@ -33,8 +35,23 @@ function strokesText(n) {
   return `${n} stroke${n === 1 ? '' : 's'}`;
 }
 
-function ghostVerdict(rival, strokes, rivalStrokes) {
+function ordinal(n) {
+  const tail = n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+  return `${n}${tail}`;
+}
+
+const DEFAULT_NICKNAME = 'AlpineAce';
+
+// With the same strokes on a map hole, the ball that rolled for less time wins
+function ghostVerdict(rival, strokes, rivalStrokes, rollMs, rivalMs) {
   const gap = rivalStrokes - strokes;
+  if (gap === 0 && rollMs && rivalMs && Math.round(rollMs) !== rivalMs) {
+    const faster = rollMs < rivalMs;
+    const by = secondsText(Math.abs(rivalMs - rollMs));
+    return faster
+      ? { text: `Same strokes, but ${by} faster than ${rival}!`, cls: 'won' }
+      : { text: `Same strokes, but ${rival} was ${by} faster`, cls: 'lost' };
+  }
   if (gap > 0) return { text: `You beat ${rival}'s ghost by ${strokesText(gap)}!`, cls: 'won' };
   if (gap < 0) return { text: `${rival}'s ghost won by ${strokesText(-gap)}`, cls: 'lost' };
   return { text: `You tied ${rival}'s ghost`, cls: 'tied' };
@@ -119,6 +136,17 @@ export class GameUI {
       completePar: document.getElementById('complete-par'),
       completeDiff: document.getElementById('complete-diff'),
       btnNextLabel: document.getElementById('btn-next-label'),
+      completeRecords: document.getElementById('complete-records'),
+      recordPlace: document.getElementById('record-place'),
+      recordRows: document.getElementById('record-rows'),
+      btnHoleRecords: document.getElementById('btn-hole-records'),
+      recordNameForm: document.getElementById('record-name-form'),
+      recordNameInput: document.getElementById('record-name-input'),
+      completeLastLabel: document.getElementById('complete-last-label'),
+      lbTitle: document.getElementById('lb-title'),
+      lbHead: document.getElementById('lb-head'),
+      lbTabs: document.getElementById('lb-tabs'),
+      lbFooter: document.getElementById('lb-footer'),
       completeVerdict: document.getElementById('complete-verdict'),
       holeSharePrompt: document.getElementById('hole-share-prompt'),
       btnHoleWhatsApp: document.getElementById('btn-hole-whatsapp'),
@@ -151,6 +179,12 @@ export class GameUI {
       iconSoundOff: document.getElementById('icon-sound-off'),
     };
 
+    this.boardHole = null; // The hole whose list is open in the leaderboard, if any
+    document.getElementById('btn-hole-records').addEventListener('click', () => this.cb.onOpenHoleBoard());
+    document.getElementById('record-name-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveRecordName();
+    });
     this.activeLeaderboardMode = 'championship';
     this.toastTimer = null;
     this.el.nicknameInput.value = getStoredNickname();
@@ -249,7 +283,7 @@ export class GameUI {
     this.el.btnStartLabel.textContent = racing
       ? 'Race the Ghost'
       : onMap
-      ? 'Open the Map'
+      ? 'Choose a Map'
       : this.selectedMode === 'daily'
       ? 'Start Daily Sprint'
       : 'Tee Off';
@@ -263,14 +297,12 @@ export class GameUI {
   }
 
   refreshMapCard() {
-    const total = progress.path.length;
-    const next = HOLE_BY_ID.get(progress.nextId);
-    this.el.mapModeStars.textContent = `${progress.starCount} / ${total * 3}`;
-    this.el.mapModeDesc.textContent = !next
-      ? 'You finished every hole. Go back for the stars you missed.'
-      : next.number === 1
-      ? 'Finish a hole to open the next one. Win up to 3 stars on each.'
-      : `Next up: hole ${next.number}, ${next.name}.`;
+    const done = progress.completeCount;
+    const total = [...progress.maps.values()].reduce((sum, m) => sum + m.starTotal, 0);
+    this.el.mapModeStars.textContent = `${progress.allStars} / ${total}`;
+    this.el.mapModeDesc.textContent = done
+      ? `${done} of ${MAPS.length} maps complete. Win all 45 stars on a map to complete it.`
+      : `${MAPS.length} maps, 15 holes each. Win all 45 stars on a map to complete it.`;
   }
 
   setStreak(count) {
@@ -338,8 +370,12 @@ export class GameUI {
   // Tells the player their ghost was beaten. others counts the further players who did it too
   showGhostNews(win, others, canRaceBack) {
     const hole = HOLE_BY_ID.get(win.holeId);
-    this.el.ghostNewsTitle.textContent = `${win.nickname} beat your ghost!`;
-    this.el.ghostNewsText.textContent = hole
+    this.el.ghostNewsTitle.textContent = win.recordMs
+      ? `${win.nickname} took your record!`
+      : `${win.nickname} beat your ghost!`;
+    this.el.ghostNewsText.textContent = win.recordMs
+      ? `${hole.name} in ${recordText({ strokes: win.score, ms: win.recordMs })}.`
+      : hole
       ? `${hole.name} in ${strokesText(win.score)}. You took ${win.ghostScore}.`
       : `${win.score.toLocaleString()} pts in the ${win.dailyDate ? 'Daily Sprint' : '15-Hole'}. You had ${win.ghostScore.toLocaleString()}.`;
     this.el.ghostNewsMore.textContent =
@@ -465,7 +501,7 @@ export class GameUI {
   }
 
   // onMap has the label of the button that leads back to the hole map, when playing from there
-  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes, onMap, isBonus }) {
+  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes, onMap, isBonus, rollMs, rivalMs, nickname }) {
     this.hideCheer();
     const stars = starsFor(strokes, hole.par);
     this.el.completeStars.innerHTML = starRow(stars);
@@ -480,16 +516,113 @@ export class GameUI {
       hole.number && !isBonus ? `Hole ${hole.number}: ${hole.name}` : hole.name;
     this.el.completeStrokes.textContent = String(strokes);
     this.el.completePar.textContent = String(hole.par);
-    this.el.completeDiff.textContent = `+${pts}`;
+    // Points only count in a round; on the map it's the roll that separates equal scores
+    this.el.completeLastLabel.textContent = rollMs ? 'ROLL' : 'POINTS';
+    this.el.completeDiff.textContent = rollMs ? secondsText(rollMs) : `+${pts}`;
+    this.playedAs = nickname;
     this.el.btnNextLabel.textContent = onMap || (isLastHole ? 'View Scorecard' : 'Next Hole');
 
-    const verdict = rivalStrokes ? ghostVerdict(rival, strokes, rivalStrokes) : null;
+    const verdict = rivalStrokes ? ghostVerdict(rival, strokes, rivalStrokes, rollMs, rivalMs) : null;
     this.el.completeVerdict.textContent = verdict?.text || '';
     this.el.completeVerdict.className = `complete-verdict ${verdict?.cls || 'hidden'}`;
     this.el.holeSharePrompt.textContent =
       verdict?.cls === 'won' ? `Send it back to ${rival}` : 'Dare a friend to beat your ghost';
     this.el.btnHoleWhatsApp.href = whatsAppLink(shareText);
     this.el.completeOverlay.classList.remove('hidden');
+  }
+
+  // The hole's list on the card for a finished map hole. null leaves it out
+  setHoleRecords(board) {
+    this.el.completeRecords.classList.toggle('hidden', !board);
+    this.el.recordRows.innerHTML = '';
+    this.el.recordNameForm.classList.add('hidden');
+    this.el.btnHoleRecords.classList.toggle('hidden', !board?.top);
+    if (!board) return;
+    if (!board.top) {
+      this.el.recordPlace.textContent = board.loading
+        ? 'Finding your place…'
+        : board.off
+        ? "This is a test version, so records aren't saved"
+        : "Not saved yet. We'll try again when you're back online";
+      return;
+    }
+    const { best, mine, top, total } = board;
+    this.el.recordPlace.textContent =
+      mine.rank === 1
+        ? best
+          ? '👑 You have the record!'
+          : '👑 You still have the record'
+        : best
+        ? `You're ${ordinal(mine.rank)} of ${total.toLocaleString()}`
+        : `Your best keeps you ${ordinal(mine.rank)} of ${total.toLocaleString()}`;
+    const shown = top.slice(0, 5).map((r, i) => ({ ...r, rank: i + 1 }));
+    if (mine.rank > 5) shown.splice(3, 2, { ...mine, nickname: this.playedAs });
+    for (const row of shown) {
+      const li = document.createElement('li');
+      li.classList.toggle('mine', row.id === mine.id);
+      li.innerHTML = '<span></span><strong></strong><span></span>';
+      li.children[0].textContent = String(row.rank);
+      li.children[1].textContent = row.nickname;
+      li.children[2].textContent = recordText(row);
+      this.el.recordRows.append(li);
+    }
+    const nameless = mine.rank <= 5 && this.playedAs === DEFAULT_NICKNAME;
+    this.el.recordNameForm.classList.toggle('hidden', !nameless);
+  }
+
+  saveRecordName() {
+    const name = sanitizeHandleClient(this.el.recordNameInput.value);
+    if (name.length < 3) {
+      this.showToast('Names have 3 to 12 letters or numbers');
+      return;
+    }
+    saveStoredNickname(name);
+    this.el.nicknameInput.value = name;
+    this.playedAs = name;
+    const own = this.el.recordRows.querySelector('.mine strong');
+    if (own) own.textContent = name;
+    this.el.recordNameForm.classList.add('hidden');
+    this.cb.onNameForRecords(name);
+  }
+
+  // ---------------- One Hole's Records ----------------
+  setBoardColumns(names) {
+    this.el.lbHead.innerHTML = names.map((n) => `<th>${n}</th>`).join('');
+    const isHole = names.length === 4;
+    this.el.lbTabs.classList.toggle('hidden', isHole);
+    this.el.lbFooter.classList.toggle('hidden', isHole);
+    this.el.leaderboardOverlay.classList.toggle('hole-board', isHole);
+  }
+
+  showHoleBoardLoading(hole) {
+    this.boardHole = hole.id;
+    this.setBoardColumns(['#', 'Player', 'Strokes', 'Roll']);
+    this.el.lbTitle.textContent = hole.name;
+    this.el.lbMeta.textContent = 'Loading the records…';
+    this.el.lbBody.innerHTML = '';
+    this.el.leaderboardOverlay.classList.remove('hidden');
+  }
+
+  renderHoleBoard(hole, board) {
+    if (this.boardHole !== hole.id) return;
+    if (!board || board.total === 0) {
+      this.el.lbMeta.textContent = board ? 'No records yet. Set the first one!' : "The records couldn't be loaded";
+      return;
+    }
+    this.el.lbMeta.textContent = 'Fewest strokes wins, then the shortest roll. Aiming time never counts.';
+    const rows = board.top.map((r, i) => ({ ...r, rank: i + 1 }));
+    if (board.mine && !rows.some((r) => r.id === board.mine.id)) rows.push({ ...board.mine, nickname: 'You' });
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      tr.classList.toggle('mine', row.id === board.mine?.id);
+      tr.innerHTML = `
+        <td><strong>${row.rank === 1 ? '👑' : row.rank}</strong></td>
+        <td><strong>${escapeHtml(row.nickname)}</strong></td>
+        <td>${row.strokes}</td>
+        <td>${secondsText(row.ms)}</td>
+      `;
+      this.el.lbBody.append(tr);
+    }
   }
 
   // null while the round is still saving
@@ -589,6 +722,9 @@ export class GameUI {
   }
 
   showLeaderboardLoading(mode) {
+    this.boardHole = null;
+    this.setBoardColumns(['#', 'Player', 'Holes', 'Strokes', 'Points', 'Ghost']);
+    this.el.lbTitle.textContent = 'Leaderboard';
     this.activeLeaderboardMode = mode === 'daily' ? 'daily' : 'championship';
     this.el.btnLbChampionship.classList.toggle('active', this.activeLeaderboardMode !== 'daily');
     this.el.btnLbDaily.classList.toggle('active', this.activeLeaderboardMode === 'daily');
@@ -600,6 +736,7 @@ export class GameUI {
   }
 
   renderLeaderboard(mode, data) {
+    if (this.boardHole) return; // A hole's list was opened in the meantime
     this.activeLeaderboardMode = mode === 'daily' ? 'daily' : 'championship';
     this.el.btnLbChampionship.classList.toggle('active', this.activeLeaderboardMode !== 'daily');
     this.el.btnLbDaily.classList.toggle('active', this.activeLeaderboardMode === 'daily');

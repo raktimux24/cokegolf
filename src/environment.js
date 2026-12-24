@@ -483,6 +483,9 @@ export function createMountainEnvironment(scene) {
   // Everything that belongs to the summer valley alone. Other places bring their own
   const meadow = new THREE.Group();
   envGroup.add(meadow);
+  // Clouds and birds, for every place under a bright sky
+  const daylife = new THREE.Group();
+  envGroup.add(daylife);
   const rand = mulberry32(4207);
 
   // Sky dome
@@ -625,7 +628,7 @@ export function createMountainEnvironment(scene) {
       (rand() - 0.5) * 140
     );
     cloud.userData.speed = 0.45 + rand() * 0.55;
-    envGroup.add(cloud);
+    daylife.add(cloud);
     clouds.push(cloud);
   }
 
@@ -701,7 +704,7 @@ export function createMountainEnvironment(scene) {
       flapPhase: rand() * Math.PI * 2,
     };
     bird.scale.setScalar(0.85 + rand() * 0.4);
-    envGroup.add(bird);
+    daylife.add(bird);
     birds.push(bird);
   }
 
@@ -711,6 +714,7 @@ export function createMountainEnvironment(scene) {
   return {
     group: envGroup,
     meadow,
+    daylife,
     landmarks: [
       ...[[heroBoard, 6.4, 2.0], [leftBoard, 4.6, 1.5], [rightBoard, 4.6, 1.5]].map(([board, width, height]) => ({
         kind: 'sign',

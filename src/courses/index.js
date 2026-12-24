@@ -59,10 +59,13 @@ import {
   createPirateShip,
   createSharkBay,
 } from './showtime.js';
+import { createCoastHoles } from './coast.js';
+import { createJungleHoles } from './jungle.js';
+import { createSpookyHoles } from './spooky.js';
+import { createSpaceHoles } from './space.js';
 
-// The holes that are only on the hole map, two for each spot. MAP_HOLE_DEFS in shared/course-data.js lists
-// where each can stand
-export function createMapHoles() {
+// Two holes for each spot on the Mountain
+function createMountainHoles() {
   return [
     createCloverLeaf(),
     createPicnicBlanket(),
@@ -95,6 +98,19 @@ export function createMapHoles() {
     createIceCastle(),
     createSkiJump(),
   ];
+}
+
+const MAP_BUILDERS = {
+  mountain: createMountainHoles,
+  coast: createCoastHoles,
+  jungle: createJungleHoles,
+  spooky: createSpookyHoles,
+  space: createSpaceHoles,
+};
+
+// The holes that are only on one of the maps. MAP_HOLE_DEFS in shared/course-data.js lists where each stands
+export function createMapHoles(mapId) {
+  return MAP_BUILDERS[mapId]();
 }
 
 // The holes that are only in the Daily

@@ -80,6 +80,8 @@ export function ringSpots({ seed, count, from, to, sink = 0, scale = [0.85, 1.9]
 
 const paintedMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86 });
 
+const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+
 export function paintedMesh(geometry, { castShadow = false } = {}) {
   const mesh = new THREE.Mesh(geometry, paintedMat);
   mesh.castShadow = castShadow;
@@ -88,8 +90,8 @@ export function paintedMesh(geometry, { castShadow = false } = {}) {
 }
 
 // Many copies of one prop in a single draw. spots are { x, y, z, scale, turn }
-export function scatter(geometry, spots, { castShadow = true } = {}) {
-  const mesh = new THREE.InstancedMesh(geometry, paintedMat, spots.length);
+export function scatter(geometry, spots, { castShadow = true, glow = false } = {}) {
+  const mesh = new THREE.InstancedMesh(geometry, glow ? glowMat : paintedMat, spots.length);
   const place = new THREE.Object3D();
   spots.forEach(({ x, y, z, scale = 1, turn = 0 }, i) => {
     place.position.set(x, y, z);
@@ -103,3 +105,38 @@ export function scatter(geometry, spots, { castShadow = true } = {}) {
   mesh.frustumCulled = false;
   return mesh;
 }
+
+// Simple shapes in one color, ready for mergeColored. x, y and z are the middle
+const inOneColor = (geo, x, y, z, color) => colorFaces(geo.translate(x, y, z), () => color);
+export const box = (w, h, d, x, y, z, color) => inOneColor(new THREE.BoxGeometry(w, h, d), x, y, z, color);
+export const ball = (r, x, y, z, color, [sx, sy, sz] = [1, 1, 1]) =>
+  inOneColor(new THREE.IcosahedronGeometry(r, r < 0.11 ? 0 : 1).scale(sx, sy, sz), x, y, z, color);
+// tilt leans it towards +x, roll towards +z
+export const cyl = (top, foot, h, x, y, z, color, { sides = 8, tilt = 0, roll = 0 } = {}) =>
+  inOneColor(new THREE.CylinderGeometry(top, foot, h, sides).rotateZ(-tilt).rotateX(roll), x, y, z, color);
+export const cone = (r, h, x, y, z, color, options) => cyl(0, r, h, x, y, z, color, options);
+
+// For lamps, stars and planets: shines in its own color, whatever the light
+export function glowMesh(geometry) {
+  return new THREE.Mesh(geometry, glowMat);
+}
+
+// The valley floor in a few shades. height tells how it rolls
+export function shadedGround(shades, seed, height = groundHeight) {
+  const rand = mulberry32(seed);
+  const geo = new THREE.PlaneGeometry(240, 240, 48, 48).rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, height(pos.getX(i), pos.getZ(i)));
+  return colorFaces(geo, () => shades[Math.floor(rand() * shades.length)]);
+}
+
+// Puts one prop on the ground
+export function standAt(geometry, x, z, turn = 0, scale = 1, height = groundHeight) {
+  const mesh = paintedMesh(geometry, { castShadow: true });
+  mesh.position.set(x, height(x, z), z);
+  mesh.rotation.y = turn;
+  mesh.scale.setScalar(scale);
+  return mesh;
+}
+
+export const courseMat = (color, roughness = 0.85) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness });

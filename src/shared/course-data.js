@@ -22,9 +22,9 @@ export const HOLE_DEFS = [
   { id: 15, name: "Devil's Summit", par: 5, tier: 'extreme' },
 ];
 
-// Holes that are only on the hole map. `spot` is the place on the path a hole can stand at. A spot with
+// The Mountain, the first of the maps. `spot` is the place on the path a hole can stand at. A spot with
 // several holes gives each player one of them (see map-mix.js)
-export const MAP_HOLE_DEFS = [
+const MOUNTAIN_HOLE_DEFS = [
   { id: 101, name: 'Clover Leaf', par: 3, spot: 1 },
   { id: 201, name: 'Picnic Blanket', par: 3, spot: 1 },
   { id: 102, name: 'Butterfly Garden', par: 3, spot: 2 },
@@ -57,6 +57,88 @@ export const MAP_HOLE_DEFS = [
   { id: 215, name: 'Ski Jump', par: 4, spot: 15 },
 ];
 
+// [name, par] of each hole on the other maps, first spot to last
+const COAST_HOLES = [
+  ['Sandcastle', 4],
+  ['Flip-Flop', 3],
+  ['Beach Ball', 3],
+  ['Crab Walk', 3],
+  ['Seashell', 3],
+  ['Starfish', 3],
+  ['Turtle Island', 4],
+  ['Tide Pools', 3],
+  ['Octopus', 4],
+  ['Submarine', 3],
+  ["Surf's Up", 4],
+  ['Lighthouse', 4],
+  ['Message in a Bottle', 3],
+  ['Shipwreck', 3],
+  ['The Kraken', 4],
+];
+const JUNGLE_HOLES = [
+  ['Banana Bend', 3],
+  ['Elephant Trunk', 3],
+  ['Lily Pads', 3],
+  ['Toucan', 3],
+  ['Croc Crossing', 3],
+  ['Vine Swing', 3],
+  ['Treehouse', 3],
+  ['Monkey Business', 4],
+  ['Rope Bridge', 3],
+  ['Waterfall', 3],
+  ['Stepping Stones', 4],
+  ['Tiger Stripes', 3],
+  ['Rolling Boulder', 4],
+  ['Snake Pit', 4],
+  ['Lost Temple', 5],
+];
+const SPOOKY_HOLES = [
+  ["Jack-o'-Lantern", 3],
+  ['Candy Corn', 3],
+  ['Corn Maze', 4],
+  ['Spider Web', 3],
+  ['Scarecrow', 3],
+  ['Graveyard Shift', 3],
+  ['Skull Rock', 3],
+  ['Bat Wing', 3],
+  ["Witch's Cauldron", 3],
+  ['Broomstick', 3],
+  ['Black Cat', 4],
+  ['Creaky Stairs', 4],
+  ['Hall of Mirrors', 3],
+  ['Swinging Axes', 4],
+  ['Ghost Manor', 5],
+];
+const SPACE_HOLES = [
+  ['Rocket Launch', 3],
+  ['Crescent Moon', 3],
+  ['Satellite', 3],
+  ['Saturn', 3],
+  ['Rover Road', 3],
+  ['Asteroid Belt', 3],
+  ['Little Dipper', 3],
+  ['Wormhole', 3],
+  ['Milky Way', 4],
+  ['Gravity Well', 3],
+  ['Laser Gates', 4],
+  ['Space Station', 4],
+  ['Comet Tail', 4],
+  ['Black Hole', 4],
+  ['Alien Invasion', 5],
+];
+
+const fixedMap = (map, firstId, holes) =>
+  holes.map(([name, par], i) => ({ id: firstId + i, name, par, spot: i + 1, map }));
+
+// Every hole that is on a map. The four newer maps have one hole at each spot, the same for everyone
+export const MAP_HOLE_DEFS = [
+  ...MOUNTAIN_HOLE_DEFS.map((h) => ({ ...h, map: 'mountain' })),
+  ...fixedMap('coast', 401, COAST_HOLES),
+  ...fixedMap('jungle', 501, JUNGLE_HOLES),
+  ...fixedMap('spooky', 601, SPOOKY_HOLES),
+  ...fixedMap('space', 701, SPACE_HOLES),
+];
+
 // Holes that are only in the Daily, which plays one of each tier a day
 export const DAILY_HOLE_DEFS = [
   { id: 301, name: 'Home Run', par: 3, tier: 'classic' },
@@ -78,10 +160,9 @@ export const DAILY_HOLE_DEFS = [
 
 export const MAP_SPOTS = 15;
 
-// The holes that can stand at a spot. A spot that has none of its own yet borrows the championship's
-export function holeIdsForSpot(spot) {
-  const own = MAP_HOLE_DEFS.filter((h) => h.spot === spot).map((h) => h.id);
-  return own.length > 0 ? own : [spot];
+// The holes that can stand at a spot of a map
+export function holeIdsForSpot(map, spot) {
+  return MAP_HOLE_DEFS.filter((h) => h.map === map && h.spot === spot).map((h) => h.id);
 }
 
 // Every hole in the game. `number` is what the player sees: the place in the championship or on the map.
@@ -93,9 +174,15 @@ export const HOLE_BY_ID = new Map([
 ]);
 
 const CHAMPIONSHIP_IDS = new Set(HOLE_DEFS.map((h) => h.id));
+const MAP_IDS = new Set(MAP_HOLE_DEFS.map((h) => h.id));
 
 export function isChampionshipHole(holeId) {
   return CHAMPIONSHIP_IDS.has(holeId);
+}
+
+// Map holes keep records: the fewest strokes, then the least time the ball was rolling
+export function isMapHole(holeId) {
+  return MAP_IDS.has(holeId);
 }
 
 // Points system: fewer strokes = higher reward!

@@ -54,18 +54,21 @@
 }
 
 /* Two sheets of flakes sliding down by exactly one tile, so the loop never shows */
-.map-snow {
+.map-weather {
   position: absolute;
-  top: 0;
   left: 0;
   right: 0;
   overflow: hidden;
   pointer-events: none;
 }
 
-.map-snow i {
+.map-weather i {
+  display: block;
   position: absolute;
   inset: -260px 0 0;
+}
+
+.map-weather.snow i {
   background-image:
     radial-gradient(circle at 18px 30px, #fff 0 2.6px, transparent 3.2px),
     radial-gradient(circle at 96px 88px, #fff 0 1.8px, transparent 2.4px),
@@ -534,10 +537,419 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .map-snow i,
   .cheer,
   .complete-stars .star.on,
   .map-stop.opening .map-stop-disc {
     animation: none;
+  }
+}
+
+/* ---------------- Records ---------------- */
+.map-stop.crowned::before {
+  content: '👑';
+  position: absolute;
+  top: -21px;
+  z-index: 1;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.map-record {
+  display: block;
+  margin-top: 5px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(245, 183, 38, 0.2);
+  color: var(--ink);
+  font: 600 13px/1.3 'Plus Jakarta Sans', sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.complete-records {
+  margin: -10px 0 16px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: rgba(245, 183, 38, 0.16);
+}
+
+.record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-place {
+  font: 600 16px/1.3 'Fredoka', sans-serif;
+  text-align: left;
+}
+
+.record-all {
+  flex-shrink: 0;
+  margin: -6px -8px -6px 0;
+  padding: 10px 8px;
+  border: none;
+  background: none;
+  color: var(--brand-text);
+  font: 700 13px/1 'Plus Jakarta Sans', sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.record-rows {
+  list-style: none;
+  font-size: 13px;
+}
+
+.record-rows:not(:empty) { margin-top: 6px; }
+
+.record-rows li {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  padding: 3px 7px;
+  border-radius: 8px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-rows li.mine,
+.lb-table tr.mine td {
+  background: rgba(245, 183, 38, 0.38);
+}
+
+.record-name { margin-top: 9px; text-align: left; }
+.record-name label { font-size: 13px; font-weight: 700; }
+.record-name div { display: flex; gap: 8px; margin-top: 5px; }
+.record-name input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(26, 36, 51, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+.record-name .secondary-btn { padding: 8px 18px; }
+
+/* All four columns fit here, so none is left out on a phone */
+.touch .hole-board .lb-table td:nth-child(4),
+.touch .hole-board .lb-table th:nth-child(4) {
+  display: table-cell !important;
+}
+.lb-table td { font-variant-numeric: tabular-nums; }
+
+@media (max-height: 760px) {
+  .complete-card { padding-top: 20px; padding-bottom: 20px; }
+  .record-rows li:nth-child(n + 4):not(.mine) { display: none; }
+}
+
+@media (max-height: 500px) {
+  .touch .complete-records { grid-area: 5 / 1 / 6 / 3; width: 100%; margin: 6px 0 0; }
+}
+
+/* ---------------- Animals ---------------- */
+.map-animal {
+  position: absolute;
+  left: 0;
+  width: 62px;
+  height: 51px;
+  margin: -47px 0 0 -31px;
+  pointer-events: none;
+}
+
+.map-animal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.map-animal.walk {
+  animation: animalWalk var(--time) linear var(--from) infinite;
+}
+
+.map-animal.fly {
+  width: 50px;
+  height: 41px;
+  animation: animalFly var(--time) linear var(--from) infinite;
+}
+
+.map-animal.fly.back {
+  animation-direction: reverse;
+}
+
+.map-animal.fly.back svg {
+  transform: scaleX(-1);
+}
+
+.map-animal :is(.leg, .wing, .flap, .bob, .sway, .leap, .hop, .float, .waddle, .spin) {
+  transform-box: fill-box;
+}
+
+.map-animal .leg { transform-origin: 50% 0; animation: animalLeg 0.9s ease-in-out infinite alternate; }
+.map-animal .leg.b { animation-direction: alternate-reverse; }
+.map-animal .bob { animation: animalBob 0.45s ease-in-out infinite alternate; }
+.map-animal .wing { transform-origin: 50% 100%; animation: animalWing 0.38s ease-in-out infinite alternate; }
+.map-animal .flap { transform-origin: 50% 30%; animation: animalFlap 0.5s ease-in-out infinite alternate; }
+.map-animal .sway { transform-origin: 50% 90%; animation: animalSway 1.4s ease-in-out infinite alternate; }
+.map-animal .waddle { transform-origin: 50% 100%; animation: animalSway 0.4s ease-in-out infinite alternate; }
+.map-animal .float { animation: animalFloat 1.6s ease-in-out infinite alternate; }
+.map-animal .hop { animation: animalHop 0.55s cubic-bezier(0.2, 0.6, 0.4, 1) infinite alternate; }
+.map-animal .leap { transform-origin: 50% 100%; animation: animalLeap 2.6s ease-in-out infinite; }
+.map-animal .spin { transform-origin: 50% 50%; animation: animalSpin 1.6s linear infinite; }
+
+@keyframes animalWalk {
+  0%, 100% { transform: translateX(0) scaleX(1); }
+  47% { transform: translateX(var(--go)) scaleX(1); }
+  50% { transform: translateX(var(--go)) scaleX(-1); }
+  97% { transform: translateX(0) scaleX(-1); }
+}
+@keyframes animalFly {
+  from { transform: translate(-40px, 0); }
+  25% { transform: translate(calc(var(--go) * 0.25 - 20px), -16px); }
+  50% { transform: translate(calc(var(--go) * 0.5), 6px); }
+  75% { transform: translate(calc(var(--go) * 0.75), -12px); }
+  to { transform: translate(var(--go), 0); }
+}
+@keyframes animalLeg { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+@keyframes animalBob { from { transform: translateY(0); } to { transform: translateY(-1.5px); } }
+@keyframes animalWing { from { transform: scaleY(1); } to { transform: scaleY(0.35); } }
+@keyframes animalFlap { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+@keyframes animalSway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
+@keyframes animalFloat { from { transform: translateY(1px); } to { transform: translateY(-7px); } }
+@keyframes animalHop { from { transform: translateY(0); } to { transform: translateY(-8px); } }
+@keyframes animalSpin { to { transform: rotate(360deg); } }
+@keyframes animalLeap {
+  0%, 100% { transform: translateY(24px) rotate(-32deg) scale(0.4); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: translateY(-14px) rotate(0) scale(1); }
+  85% { transform: translateY(10px) rotate(34deg) scale(0.9); opacity: 1; }
+}
+
+.map-weather.stars i {
+  background-image:
+    radial-gradient(circle at 22px 40px, #fff 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 120px 96px, #ffe9a8 0 2px, transparent 2.6px),
+    radial-gradient(circle at 176px 28px, #fff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 64px 188px, #bfe4ff 0 1.8px, transparent 2.4px),
+    radial-gradient(circle at 150px 226px, #fff 0 1.4px, transparent 2px);
+  background-size: 210px 260px;
+  animation: mapTwinkle 2.4s ease-in-out infinite alternate;
+}
+
+.map-weather.fireflies i {
+  background-image:
+    radial-gradient(circle at 40px 60px, #d8ff8a 0 2px, rgba(216, 255, 138, 0.25) 2.6px 6px, transparent 7px),
+    radial-gradient(circle at 190px 150px, #ffd98a 0 2px, rgba(255, 217, 138, 0.25) 2.6px 6px, transparent 7px),
+    radial-gradient(circle at 110px 260px, #d8ff8a 0 1.6px, rgba(216, 255, 138, 0.25) 2.2px 5px, transparent 6px);
+  background-size: 260px 320px;
+  animation: mapTwinkle 1.9s ease-in-out infinite alternate, mapDrift 11s ease-in-out infinite alternate;
+}
+
+@keyframes mapTwinkle { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes mapDrift { to { transform: translate(18px, 30px); } }
+
+/* ---------------- Choosing a map ---------------- */
+.map-tally-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.map-tally-text strong {
+  font-size: 15px;
+}
+
+.map-tally-text span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.map-tally.complete {
+  background: var(--gold);
+}
+
+.map-tally.complete .map-tally-text span {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.map-tally.complete .star.on {
+  background: #fff;
+}
+
+.map-done {
+  z-index: 45;
+  background: rgba(17, 32, 54, 0.45);
+}
+
+.map-done-stars {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.map-done-stars .star {
+  width: 44px;
+  height: 44px;
+}
+
+.map-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(#2d8be8, #9bd6f7 45%, #fff1d6);
+}
+
+.map-picker-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: calc(14px + var(--safe-top)) calc(14px + var(--safe-right)) 12px calc(14px + var(--safe-left));
+  background: linear-gradient(#2d8be8 70%, rgba(45, 139, 232, 0));
+}
+
+.map-picker-top h2 {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 25px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.map-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 4px calc(14px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+.map-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 3px solid var(--cream);
+  border-radius: 22px;
+  background: var(--cream);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.map-card:active {
+  transform: scale(0.98);
+}
+
+.map-card:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.map-card.complete {
+  border-color: var(--gold);
+}
+
+.map-card-picture {
+  position: relative;
+  display: block;
+  height: 150px;
+  overflow: hidden;
+}
+
+.map-card-land {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px 8px;
+}
+
+.map-card-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-card-text strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.map-card-text span {
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.map-card-stars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.map-card-stars b {
+  font-weight: 600;
+}
+
+.map-card-bar {
+  display: block;
+  height: 8px;
+  margin: 0 16px 14px;
+  border-radius: 4px;
+  background: rgba(26, 36, 51, 0.12);
+  overflow: hidden;
+}
+
+.map-card-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--gold);
+}
+
+.map-card-done {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--gold);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-weather i,
+  .map-animal,
+  .map-animal.fly,
+  .map-animal * {
+    animation: none !important;
+  }
+
+  .map-animal.fly {
+    left: 22%;
   }
 }
