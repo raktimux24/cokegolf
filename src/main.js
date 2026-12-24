@@ -9,29 +9,60 @@ import { GhostRecorder, GhostPlayer } from './ghosts.js';
 import {
   fetchChallengeRun,
   fetchDailyChallenge,
+  fetchGhostWins,
   fetchHoleGhosts,
   fetchLeaderboard,
   getDailyStreak,
   getLocalPbGhost,
-  recordDailyCompletion,
+  isMyGhost,
+  markGhostWinsSeen,
+  recordDailyPlay,
+  rememberMyGhost,
   saveLocalPbGhost,
+  saveSharedGhost,
   submitRun,
 } from './api.js';
-import { buildChallengeShareText, copyShareSummary, downloadScorecardPng } from './share.js';
-import { getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+import {
+  buildHoleShareText,
+  buildRoundShareText,
+  challengeLink,
+  createShareId,
+  downloadScorecardPng,
+  shareText,
+} from './share.js';
+import { MAX_HOLE_STROKES, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+
+// Phones and tablets: the finger is the main pointer. Touch laptops keep the computer setup,
+// but their touches still go through the touch controls below.
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
+document.documentElement.classList.toggle('touch', isTouchDevice);
 
 // ---------------- Renderer & Scene Setup ----------------
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xcde8fb, 0.0068);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 320);
+const BASE_FOV = 52;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 320);
+
+// A phone held upright sees only a thin slice of the course at the normal field of view, so widen it
+function applyViewport() {
+  const aspect = window.innerWidth / window.innerHeight;
+  camera.aspect = aspect;
+  camera.fov = BASE_FOV;
+  if (isTouchDevice && aspect < 1) {
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(20)) / aspect;
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(halfWidth)), BASE_FOV, 70);
+  }
+  camera.updateProjectionMatrix();
+}
+applyViewport();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
@@ -43,8 +74,9 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
 sunLight.position.set(16, 26, 14);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.width = 2048;
-sunLight.shadow.mapSize.height = 2048;
+const shadowMapSize = isTouchDevice ? 1024 : 2048;
+sunLight.shadow.mapSize.width = shadowMapSize;
+sunLight.shadow.mapSize.height = shadowMapSize;
 sunLight.shadow.camera.near = 2;
 sunLight.shadow.camera.far = 70;
 const d = 14;
@@ -70,7 +102,7 @@ const ghostPlayer = new GhostPlayer(scene);
 const allHoles = createCourseHoles();
 let holes = [...allHoles];
 
-// Golf ball with crisp white finish and subtle Coke-red equator stripe for spin visibility!
+// Golf ball with crisp white finish and subtle orange equator stripe for spin visibility!
 const ballGroup = new THREE.Group();
 const ballMesh = new THREE.Mesh(
   new THREE.IcosahedronGeometry(BALL_RADIUS, 2),
@@ -82,7 +114,7 @@ ballGroup.add(ballMesh);
 
 const ballStripe = new THREE.Mesh(
   new THREE.TorusGeometry(BALL_RADIUS * 0.99, 0.014, 6, 18),
-  new THREE.MeshStandardMaterial({ color: 0xe62635, roughness: 0.35 })
+  new THREE.MeshStandardMaterial({ color: 0xf2600c, roughness: 0.35 })
 );
 ballGroup.add(ballStripe);
 scene.add(ballGroup);
@@ -150,6 +182,10 @@ let holeKeyframes = [];
 let lastRoundSummary = null;
 let lastLbMode = 'championship';
 let pendingLeaveTarget = null; // null | 'title' | 'championship' | 'daily'
+let splashTimer = null; // Set while the ball is lost in the water, until it's back on the course
+let serverOnline = false; // Challenge links need the server, which previews run without
+let ghostNews = null; // The win over the player's ghost they're being told about
+let holeShare = null; // The ghost of the hole just finished, ready to share
 
 function hasActiveProgress() {
   return scores.some((s) => typeof s === 'number') || strokes > 0 || physics.moving;
@@ -167,7 +203,9 @@ function clearActiveChallenge() {
 
 function performReturnToMenu() {
   pendingLeaveTarget = null;
+  clearSplash();
   cancelAim();
+  pendingTouchAim = null;
   isOrbiting = false;
   container.classList.remove('orbiting');
   physics.vel.x = 0;
@@ -179,6 +217,7 @@ function performReturnToMenu() {
   gameState = 'title';
   ui.setMode(gameMode);
   ui.showTitle();
+  catchUp();
 }
 
 function performLeaveToMode(mode) {
@@ -208,7 +247,18 @@ let lastPointer = { x: 0, y: 0 };
 const MAX_SHOT_SPEED = 11.6;
 const MIN_DRAG_PIXELS = 14;
 const MAX_DRAG_PIXELS = 210;
+let maxDragPixels = MAX_DRAG_PIXELS; // Shorter for touch, so full power fits on a small screen
 const MIN_AIM_POWER = 0.04;
+
+const MIN_CAM_PITCH = 0.22;
+const MAX_CAM_PITCH = 1.18;
+const MIN_CAM_DIST = 4.2;
+const MAX_CAM_DIST = 15.5;
+
+// Touch state: one finger aims, two fingers move the camera
+const touches = new Map(); // pointerId -> { x, y }
+let pendingTouchAim = null; // { id, x, y } until the finger has moved far enough to be a pull
+let touchGesture = null; // { x, y, dist, angle } of the last two-finger position
 
 function findNextUnplayedHole(fromIdx) {
   for (let i = fromIdx + 1; i < holes.length; i++) {
@@ -244,24 +294,18 @@ function startGameSession(mode, nickname) {
   scores = [];
   holeKeyframes = [];
   lastRoundSummary = null;
-  loadHole(0);
+  // A one-hole challenge starts on that hole; the rest of the round follows
+  const challengeIdx = holes.findIndex((h) => h.id === activeChallenge?.holeId);
+  loadHole(Math.max(0, challengeIdx));
   gameState = 'playing';
   ui.showPlaying(gameMode);
   if (track) ui.showToast(`♪ ${track.title}`);
 }
 
-async function finishRoundAndSubmit(endedMeta = null) {
+// failedHoleIdx is the hole where a splash ended a Daily round
+async function finishRoundAndSubmit(failedHoleIdx = -1) {
   gameState = 'scorecard';
-  const summary = ui.showScorecard(holes, scores, {
-    ...(endedMeta || {}),
-    mode: gameMode,
-  });
-
-  const endedReason = endedMeta?.endedReason || 'completed';
-  if (gameMode === 'daily' && endedReason === 'completed') {
-    const updatedStreak = recordDailyCompletion(dailyInfo.date);
-    ui.setStreak(updatedStreak.count);
-  }
+  const summary = ui.showScorecard(holes, scores, gameMode, failedHoleIdx);
 
   const holeResults = [];
   holes.forEach((h, i) => {
@@ -282,30 +326,130 @@ async function finishRoundAndSubmit(endedMeta = null) {
     rankLabel: summary.rankText,
     holes,
     scores: [...scores],
-    endedEarly: Boolean(endedMeta),
-    failedHoleIdx: endedMeta?.failedHoleIdx ?? -1,
+    failedHoleIdx,
     runId: null,
   };
-
+  const round = lastRoundSummary;
   if (holeResults.length === 0) {
-    ui.setScorecardRankResult(null, gameMode, true);
+    ui.setScorecardNotRanked();
+    ui.setRoundShare(buildRoundShareText(round));
     return;
   }
+  ui.setRoundShare(null); // Wait for the link, so nobody shares a round without its ghost
 
   const res = await submitRun({
     nickname: playerNickname,
     mode: gameMode,
     dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
-    endedReason,
+    endedReason: failedHoleIdx >= 0 ? 'water' : 'completed',
     holeResults,
+    beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
   });
+  if (res.ok) rememberMyGhost(res.runId);
 
+  if (lastRoundSummary !== round) return; // Already playing again
   if (res.ok) {
-    lastRoundSummary.runId = res.runId;
+    round.runId = res.runId;
     ui.setScorecardRankResult(res.rank, gameMode, false);
   } else {
     ui.setScorecardRankResult(null, gameMode, true);
   }
+  ui.setRoundShare(buildRoundShareText(round));
+}
+
+// The ghost being raced, unless it's the player's own
+function rivalGhostId() {
+  return activeChallenge && !isMyGhost(activeChallenge.id) ? activeChallenge.id : undefined;
+}
+
+// ---------------- Water & Off-Course Penalty ----------------
+const SPLASH_PAUSE_MS = 900;
+
+function clearSplash() {
+  clearTimeout(splashTimer);
+  splashTimer = null;
+}
+
+// Costs one stroke and the ball goes back to where the shot was played from. Water in the Daily is
+// the exception: it ends the round
+function loseBall(hole, inWater) {
+  if (inWater) {
+    sound.playSplash();
+    particles.burstSplash({ x: physics.pos.x, y: -0.22, z: physics.pos.z });
+  }
+  cancelAim();
+  ballGroup.visible = false;
+  if (inWater && gameMode === 'daily') {
+    ui.showToast('Splash! Round over');
+    splashTimer = setTimeout(() => {
+      splashTimer = null;
+      finishRoundAndSubmit(currentHoleIdx);
+    }, SPLASH_PAUSE_MS);
+    return;
+  }
+
+  strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
+  ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
+  ui.showToast(inWater ? 'Splash! +1 stroke' : 'Off the course! +1 stroke');
+  ghostRecorder.sample(physics.pos, true);
+
+  splashTimer = setTimeout(() => {
+    splashTimer = null;
+    ghostRecorder.sample(physics.pos, true); // Hold the ghost in the water, then jump it back
+    physics.placeAt(hole, physics.lastSafe.x, physics.lastSafe.z);
+    physics.stalled = true; // Wait for a shot, so a sloping lie can't roll it straight back in
+    ghostRecorder.sample(physics.pos, true);
+    ballGroup.visible = true;
+  }, SPLASH_PAUSE_MS);
+}
+
+// ---------------- Sharing a Hole ----------------
+function challengeStrokesOn(hole) {
+  if (!activeChallenge) return null;
+  if (activeChallenge.holeId) {
+    return activeChallenge.holeId === hole.id ? activeChallenge.strokes : null;
+  }
+  return activeChallenge.holes?.find((h) => h.holeId === hole.id)?.strokes ?? null;
+}
+
+function prepareHoleShare(hole, holeStrokes, keyframes) {
+  const id = createShareId();
+  holeShare = {
+    ghost: {
+      id,
+      nickname: playerNickname,
+      mode: gameMode,
+      dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
+      holeId: hole.id,
+      strokes: holeStrokes,
+      keyframes,
+      beat: holeStrokes < challengeStrokesOn(hole) && activeChallenge.holeId ? rivalGhostId() : undefined,
+    },
+    text: buildHoleShareText(hole, holeStrokes, serverOnline ? challengeLink(id) : null),
+    uploading: false,
+  };
+}
+
+// Ghosts are uploaded only when the player shares one, or beats a friend's and the friend should hear
+async function uploadHoleShare({ byPlayer = true } = {}) {
+  const share = holeShare;
+  if (!share || !serverOnline) return;
+  share.byPlayer ||= byPlayer;
+  if (share.uploading) return;
+  share.uploading = true;
+  const saved = await saveSharedGhost(share.ghost);
+  if (saved) {
+    rememberMyGhost(share.ghost.id);
+  } else {
+    share.uploading = false;
+    if (share.byPlayer) ui.showToast("Your ghost didn't save. Share again to retry");
+  }
+}
+
+async function shareAndTell(text) {
+  const result = await shareText(text, isTouchDevice);
+  if (result === 'copied') ui.showToast('Challenge copied. Paste it to a friend!');
+  if (result === 'failed') ui.showToast('Could not copy automatically');
 }
 
 async function openLeaderboardModal(mode) {
@@ -327,14 +471,14 @@ const ui = new GameUI({
       gameState = 'playing';
       ui.showPlaying(gameMode);
     } else {
-      finishRoundAndSubmit(null);
+      finishRoundAndSubmit();
     }
   },
   onPlayAgain() {
     startGameSession(gameMode, playerNickname);
   },
   onResetBall() {
-    if (gameState !== 'playing' || physics.sunk) return;
+    if (gameState !== 'playing' || physics.sunk || splashTimer) return;
     const h = holes[currentHoleIdx];
     physics.placeAt(h, physics.lastSafe.x, physics.lastSafe.z);
     ui.showToast('Ball reset to last lie');
@@ -370,22 +514,34 @@ const ui = new GameUI({
       ui.showToast('Could not load challenge ghost');
       return;
     }
-    activeChallenge = challenge;
-    ui.setChallengeBanner(challenge);
-    ui.setMode(challenge.mode);
+    acceptChallenge(challenge);
     startGameSession(challenge.mode, nick);
     ui.showToast(`⚔️ Racing ${challenge.nickname}'s Ghost!`);
   },
-  async onShareChallenge() {
-    if (!lastRoundSummary) return;
-    const text = buildChallengeShareText(lastRoundSummary);
-    const ok = await copyShareSummary(text);
-    ui.showToast(ok ? 'Challenge link copied to clipboard!' : 'Could not copy automatically');
+  onShareRound() {
+    if (lastRoundSummary) shareAndTell(buildRoundShareText(lastRoundSummary));
+  },
+  onShareHole() {
+    if (!holeShare) return;
+    uploadHoleShare();
+    shareAndTell(holeShare.text);
+  },
+  onWhatsAppHole() {
+    uploadHoleShare(); // The link itself opens WhatsApp
   },
   onDownloadCard() {
     if (!lastRoundSummary) return;
     downloadScorecardPng(lastRoundSummary);
     ui.showToast('Scorecard PNG downloaded!');
+  },
+  onGhostNewsPlay() {
+    const win = ghostNews;
+    closeGhostNews();
+    if (canRaceBack(win)) this.onRaceChallengeId(win.winnerId);
+    else performLeaveToMode('daily');
+  },
+  onGhostNewsClose() {
+    closeGhostNews();
   },
   onRequestMenu() {
     if (gameState === 'playing' && hasActiveProgress()) {
@@ -486,6 +642,11 @@ async function loadHoleGhosts(hole) {
 function loadHole(index) {
   currentHoleIdx = index;
   const hole = holes[index];
+  clearSplash();
+  holeShare = null;
+  ui.setChallengePillVisible(
+    Boolean(activeChallenge) && (!activeChallenge.holeId || activeChallenge.holeId === hole.id)
+  );
 
   if (activeHoleMesh) {
     scene.remove(activeHoleMesh.group);
@@ -517,22 +678,76 @@ ui.setDailyPreview(dailyInfo, allHoles);
 ui.populateHoleSelect(holes);
 loadHole(0);
 
-(async function bootstrapCompetitiveState() {
+async function loadDailyInfo() {
   const daily = await fetchDailyChallenge();
   if (daily && Array.isArray(daily.holeIds)) {
     dailyInfo = daily;
+    serverOnline = !daily.offline;
     ui.setDailyPreview(dailyInfo, allHoles);
+    ui.setStreak(getDailyStreak().count);
   }
-  const params = new URLSearchParams(window.location.search);
-  const challengeParam = params.get('challenge');
+}
+
+function acceptChallenge(challenge) {
+  // Yesterday's daily hole is still one of the 15, so it stays playable there
+  if (challenge.holeId && challenge.mode === 'daily' && challenge.dailyDate !== dailyInfo.date) {
+    challenge.mode = 'championship';
+  }
+  activeChallenge = challenge;
+  ui.setChallengeBanner(challenge);
+  ui.setMode(challenge.mode);
+}
+
+// ---------------- Coming Back to the Game ----------------
+const CATCH_UP_EVERY_MS = 60000;
+let lastCatchUp = -Infinity;
+
+// A finished Daily can't be raced again once its day is over
+function canRaceBack(win) {
+  return !win.dailyDate || win.dailyDate === dailyInfo.date;
+}
+
+function closeGhostNews() {
+  if (ghostNews) markGhostWinsSeen(ghostNews.lastWinId);
+  ghostNews = null;
+  ui.hideGhostNews();
+}
+
+// Runs whenever the player is back on the title screen: today's holes, and news of their ghosts.
+// Phones often bring back a page left open for days, so opening the page isn't the only moment
+async function catchUp() {
+  if (gameState !== 'title' || ghostNews) return;
+  if (performance.now() - lastCatchUp < CATCH_UP_EVERY_MS) return;
+  lastCatchUp = performance.now();
+  if (getUtcDateString() !== dailyInfo.date) await loadDailyInfo();
+  const wins = await fetchGhostWins();
+  if (wins.length === 0 || gameState !== 'title' || activeChallenge) return;
+  const rivals = new Set(wins.map((w) => w.nickname));
+  ghostNews = { ...wins[0], lastWinId: wins[0].id };
+  ui.showGhostNews(ghostNews, rivals.size - 1, canRaceBack(ghostNews));
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) catchUp();
+});
+
+(async function bootstrapCompetitiveState() {
+  const challengeParam = new URLSearchParams(window.location.search).get('challenge');
+  if (challengeParam) {
+    ui.setChallengeLoading(true);
+    setTimeout(() => ui.setChallengeLoading(false), 6000); // Never lock anyone out on a bad connection
+  }
+  await loadDailyInfo();
   if (challengeParam) {
     const challenge = await fetchChallengeRun(challengeParam);
     if (challenge) {
-      activeChallenge = challenge;
-      ui.setChallengeBanner(challenge);
-      ui.setMode(challenge.mode);
+      acceptChallenge(challenge);
+    } else {
+      ui.showToast("That ghost couldn't be loaded, but you can still play");
     }
+    ui.setChallengeLoading(false);
   }
+  catchUp();
 })();
 
 // ---------------- Pointer & Keyboard Controls ----------------
@@ -557,7 +772,7 @@ function updateAimVisual() {
   const hole = holes[currentHoleIdx];
   const lineLen = 1.0 + aimPower * 4.6;
 
-  // Color ramp: mint green -> sunny gold -> Coke red
+  // Color ramp: mint green -> sunny gold -> red
   const color = new THREE.Color();
   if (aimPower < 0.5) {
     color.lerpColors(new THREE.Color(0x2ec27e), new THREE.Color(0xf5b726), aimPower * 2);
@@ -608,9 +823,129 @@ function updateAimVisual() {
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function canStartAim() {
+  const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
+  return (!physics.moving || ballSpeed < 0.32) && !physics.sunk && !splashTimer;
+}
+
+function beginAim(x, y, maxDrag) {
+  physics.vel.x = 0;
+  physics.vel.z = 0;
+  physics.moving = false;
+  isAiming = true;
+  aimPower = 0;
+  maxDragPixels = maxDrag;
+  dragStart.x = x;
+  dragStart.y = y;
+  container.classList.add('aiming');
+  updateAimVisual();
+}
+
+function beginOrbit(x, y) {
+  isOrbiting = true;
+  lastPointer.x = x;
+  lastPointer.y = y;
+  container.classList.add('orbiting');
+}
+
+function endOrbit() {
+  isOrbiting = false;
+  container.classList.remove('orbiting');
+}
+
+function orbitCamera(dx, dy) {
+  camYaw -= dx * 0.0075;
+  camPitch = Math.max(MIN_CAM_PITCH, Math.min(MAX_CAM_PITCH, camPitch + dy * 0.006));
+}
+
+// ---------------- Touch Controls ----------------
+function readTwoFingers() {
+  const [a, b] = [...touches.values()];
+  return {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+    dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
+  };
+}
+
+function onTouchDown(e) {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (touches.size === 1) {
+    if (canStartAim()) {
+      pendingTouchAim = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else {
+      beginOrbit(e.clientX, e.clientY);
+    }
+    return;
+  }
+
+  // A second finger always means the camera, and drops any shot being aimed
+  pendingTouchAim = null;
+  if (isAiming) cancelAim();
+  endOrbit();
+  touchGesture = touches.size === 2 ? readTwoFingers() : null;
+}
+
+function onTouchMove(e) {
+  const touch = touches.get(e.pointerId);
+  if (!touch) return;
+  touch.x = e.clientX;
+  touch.y = e.clientY;
+
+  if (touchGesture && touches.size === 2) {
+    const next = readTwoFingers();
+    orbitCamera(next.x - touchGesture.x, next.y - touchGesture.y);
+    const twist = next.angle - touchGesture.angle;
+    camYaw += Math.atan2(Math.sin(twist), Math.cos(twist));
+    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist * (touchGesture.dist / next.dist)));
+    touchGesture = next;
+    return;
+  }
+
+  if (pendingTouchAim?.id === e.pointerId) {
+    const { x, y } = pendingTouchAim;
+    if (Math.hypot(e.clientX - x, e.clientY - y) < MIN_DRAG_PIXELS) return;
+    pendingTouchAim = null;
+    if (gameState !== 'playing' || !canStartAim()) return;
+    const shortSide = Math.min(window.innerWidth, window.innerHeight);
+    beginAim(x, y, Math.max(130, Math.min(MAX_DRAG_PIXELS, shortSide * 0.42)));
+  }
+
+  if (isAiming) {
+    updateDragAimFromScreen(e.clientX, e.clientY);
+  } else if (isOrbiting) {
+    orbitCamera(e.clientX - lastPointer.x, e.clientY - lastPointer.y);
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+  }
+}
+
+// After a two-finger move, the finger left on the glass does nothing until it lifts too,
+// so letting go of the camera can never fire a shot
+function onTouchEnd(e, cancelled) {
+  if (!touches.delete(e.pointerId)) return;
+  touchGesture = null;
+  pendingTouchAim = null;
+  endOrbit();
+  if (isAiming) {
+    if (cancelled) cancelAim();
+    else releaseShot();
+  }
+}
+
+// Older iPhones can still try to zoom the page on a pinch
+renderer.domElement.addEventListener('gesturestart', (e) => e.preventDefault());
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (gameState !== 'playing') return;
   sound.init();
+
+  if (e.pointerType === 'touch') {
+    onTouchDown(e);
+    return;
+  }
 
   // Right-click while aiming cancels the shot immediately; otherwise orbits camera
   if (e.button === 2 || e.shiftKey) {
@@ -618,32 +953,16 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
       cancelAim();
       return;
     }
-    isOrbiting = true;
-    lastPointer.x = e.clientX;
-    lastPointer.y = e.clientY;
-    container.classList.add('orbiting');
+    beginOrbit(e.clientX, e.clientY);
     return;
   }
 
   // Left-click anywhere on canvas when ball is at rest (or creeping slowly) starts smooth slingshot drag
-  const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
-  const canAim = (!physics.moving || ballSpeed < 0.32) && !physics.sunk;
-  if (e.button === 0 && canAim) {
-    physics.vel.x = 0;
-    physics.vel.z = 0;
-    physics.moving = false;
-    isAiming = true;
-    aimPower = 0;
-    dragStart.x = e.clientX;
-    dragStart.y = e.clientY;
-    container.classList.add('aiming');
-    updateAimVisual();
+  if (e.button === 0 && canStartAim()) {
+    beginAim(e.clientX, e.clientY, MAX_DRAG_PIXELS);
   } else if (e.button === 0) {
     // Allow orbiting while ball is rolling fast
-    isOrbiting = true;
-    lastPointer.x = e.clientX;
-    lastPointer.y = e.clientY;
-    container.classList.add('orbiting');
+    beginOrbit(e.clientX, e.clientY);
   }
 });
 
@@ -672,7 +991,7 @@ function updateDragAimFromScreen(clientX, clientY) {
   if (len > 1e-5) {
     aimDir.x = dirX / len;
     aimDir.z = dirZ / len;
-    aimPower = Math.min(1, (pixelDist - MIN_DRAG_PIXELS) / (MAX_DRAG_PIXELS - MIN_DRAG_PIXELS));
+    aimPower = Math.min(1, (pixelDist - MIN_DRAG_PIXELS) / (maxDragPixels - MIN_DRAG_PIXELS));
   } else {
     aimPower = 0;
   }
@@ -680,6 +999,10 @@ function updateDragAimFromScreen(clientX, clientY) {
 }
 
 window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') {
+    onTouchMove(e);
+    return;
+  }
   if (isAiming) {
     updateDragAimFromScreen(e.clientX, e.clientY);
   } else if (isOrbiting) {
@@ -687,54 +1010,67 @@ window.addEventListener('pointermove', (e) => {
     const dy = e.clientY - lastPointer.y;
     lastPointer.x = e.clientX;
     lastPointer.y = e.clientY;
-    camYaw -= dx * 0.0075;
-    camPitch = Math.max(0.22, Math.min(1.18, camPitch + dy * 0.006));
+    orbitCamera(dx, dy);
   }
 });
+
+function releaseShot() {
+  const shotPower = aimPower;
+  const shotDirX = aimDir.x;
+  const shotDirZ = aimDir.z;
+  cancelAim();
+
+  if (shotPower >= MIN_AIM_POWER && !physics.moving && !physics.sunk && gameState === 'playing') {
+    // Gentle ease-in curve on low power for surgical short putts, full punch at 100%!
+    const curvedPower = Math.pow(shotPower, 1.15);
+    const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
+    ghostRecorder.begin(physics.pos);
+    ghostPlayer.startPlayback();
+    physics.shoot(shotDirX, shotDirZ, speed);
+    ghostRecorder.sample(physics.pos, true);
+    strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
+    if (gameMode === 'daily') ui.setStreak(recordDailyPlay(dailyInfo.date).count);
+    sound.playPutt(shotPower);
+    ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
+  }
+}
 
 window.addEventListener('pointerup', (e) => {
-  if (isAiming && e.button === 0) {
-    const shotPower = aimPower;
-    const shotDirX = aimDir.x;
-    const shotDirZ = aimDir.z;
-    cancelAim();
-
-    if (shotPower >= MIN_AIM_POWER && !physics.moving && !physics.sunk && gameState === 'playing') {
-      // Gentle ease-in curve on low power for surgical short putts, full punch at 100%!
-      const curvedPower = Math.pow(shotPower, 1.15);
-      const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
-      ghostRecorder.begin(physics.pos);
-      ghostPlayer.startPlayback();
-      physics.shoot(shotDirX, shotDirZ, speed);
-      ghostRecorder.sample(physics.pos, true);
-      strokes += 1;
-      sound.playPutt(shotPower);
-      ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
-    }
+  if (e.pointerType === 'touch') {
+    onTouchEnd(e, false);
+    return;
   }
-  if (isOrbiting) {
-    isOrbiting = false;
-    container.classList.remove('orbiting');
-  }
+  if (isAiming && e.button === 0) releaseShot();
+  if (isOrbiting) endOrbit();
 });
 
-window.addEventListener('pointercancel', () => {
+window.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') {
+    onTouchEnd(e, true);
+    return;
+  }
   cancelAim();
-  isOrbiting = false;
-  container.classList.remove('orbiting');
+  endOrbit();
 });
 
 window.addEventListener('blur', () => {
+  touches.clear();
+  touchGesture = null;
+  pendingTouchAim = null;
   cancelAim();
-  isOrbiting = false;
-  container.classList.remove('orbiting');
+  endOrbit();
 });
+
+// Phones keep a page's music going behind a locked screen or another app
+if (isTouchDevice) {
+  document.addEventListener('visibilitychange', () => sound.setBackgrounded(document.hidden));
+}
 
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
     if (gameState !== 'playing') return;
-    camDist = Math.max(4.2, Math.min(15.5, camDist + e.deltaY * 0.006));
+    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist + e.deltaY * 0.006));
   },
   { passive: true }
 );
@@ -763,7 +1099,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyL') {
     openLeaderboardModal(gameMode);
   }
-  if (e.code === 'KeyR' && gameState === 'playing' && !physics.sunk) {
+  if (e.code === 'KeyR' && gameState === 'playing' && !physics.sunk && !splashTimer) {
     physics.placeAt(holes[currentHoleIdx], physics.lastSafe.x, physics.lastSafe.z);
     ui.showToast('Ball reset to last lie');
   }
@@ -783,11 +1119,28 @@ window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+function handleResize() {
+  applyViewport();
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+}
+window.addEventListener('resize', handleResize);
+// Some phones report the old size at the moment they rotate
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 300));
+
+// On phones that still can't keep up, step the resolution down until the game runs smoothly.
+// The limit is under 30 because iPhones in Low Power Mode hold every page at 30
+const slowFrames = { time: 0, count: 0 };
+function easeResolutionIfSlow(frameTime) {
+  if (!isTouchDevice || frameTime > 0.5) return; // Ignore the gap after a tab switch
+  slowFrames.time += frameTime;
+  slowFrames.count += 1;
+  if (slowFrames.time < 2.5) return;
+  const averageFps = slowFrames.count / slowFrames.time;
+  slowFrames.time = 0;
+  slowFrames.count = 0;
+  const ratio = renderer.getPixelRatio();
+  if (averageFps < 28 && ratio > 1) renderer.setPixelRatio(Math.max(1, ratio - 0.25));
+}
 
 // ---------------- Main Animation Loop ----------------
 const clock = new THREE.Clock();
@@ -796,7 +1149,9 @@ const rollAxis = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameTime = clock.getDelta();
+  const dt = Math.min(frameTime, 0.05);
+  easeResolutionIfSlow(frameTime);
   elapsed += dt;
 
   // Update environment clouds, active hole animations (stream, windmill, flags), and particles
@@ -815,7 +1170,7 @@ function animate() {
 
     const prevX = physics.pos.x;
     const prevZ = physics.pos.z;
-    const events = isAiming
+    const events = isAiming || splashTimer
       ? { bounced: false, bounceSpeed: 0, bounceMat: 'wood', sunk: false, water: false, oob: false }
       : physics.step(hole, dt);
 
@@ -849,25 +1204,7 @@ function animate() {
     }
 
     if (events.water || events.oob) {
-      if (events.water) {
-        sound.playSplash();
-        particles.burstSplash({ x: physics.pos.x, y: -0.22, z: physics.pos.z });
-      }
-      cancelAim();
-      ballGroup.visible = false;
-      gameState = 'scorecard';
-      const reason = events.water ? 'Water Hazard — Game Over!' : 'Ball Unrecoverable — Game Over!';
-      ui.showToast(reason);
-      setTimeout(() => {
-        if (gameState === 'scorecard') {
-          finishRoundAndSubmit({
-            endedEarly: true,
-            endedReason: events.water ? 'water' : 'oob',
-            failedHoleIdx: currentHoleIdx,
-            reason: events.water ? 'Ball lost in water' : 'Ball unrecoverable',
-          });
-        }
-      }, 750);
+      loseBall(hole, events.water);
     }
 
     if (events.sunk) {
@@ -887,11 +1224,17 @@ function animate() {
         durationMs: recordedFrames[recordedFrames.length - 1][0],
         keyframes: recordedFrames,
       });
+      prepareHoleShare(hole, strokes, recordedFrames);
+      if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
       ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
       gameState = 'holeComplete';
       setTimeout(() => {
         if (gameState === 'holeComplete') {
-          ui.showHoleComplete(hole, strokes, findNextUnplayedHole(currentHoleIdx) === -1);
+          ui.showHoleComplete(hole, strokes, findNextUnplayedHole(currentHoleIdx) === -1, {
+            shareText: holeShare.text,
+            rival: activeChallenge?.nickname,
+            rivalStrokes: challengeStrokesOn(hole),
+          });
         }
       }, 950);
     }

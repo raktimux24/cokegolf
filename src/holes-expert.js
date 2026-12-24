@@ -25,7 +25,7 @@ function createBumperMesh(x, y, z, r = 0.36) {
 
   const ring = new THREE.Mesh(
     new THREE.CylinderGeometry(r + 0.025, r + 0.025, 0.12, 12),
-    MATS.cokeRed
+    MATS.trimOrange
   );
   ring.position.y = 0.16;
   ring.castShadow = true;
@@ -62,7 +62,7 @@ function createSlidingGateVisual(group, trackWidth, halfW, halfD, yPos, zPos) {
 
   const topStripe = new THREE.Mesh(
     new THREE.BoxGeometry(halfW * 2 + 0.02, 0.08, halfD * 2 + 0.02),
-    MATS.cokeRed
+    MATS.trimOrange
   );
   topStripe.position.y = 0.44;
   g.add(topStripe);
@@ -161,7 +161,7 @@ export function createHole11() {
         { x1: 2.5, z1: 0.0, x2: 4.0, z2: -1.5 },
       ].forEach((b) => {
         const len = Math.hypot(b.x2 - b.x1, b.z2 - b.z1);
-        const hi = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, len), MATS.cokeRed);
+        const hi = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, len), MATS.trimOrange);
         hi.position.set((b.x1 + b.x2) / 2, 0.25, (b.z1 + b.z2) / 2);
         hi.rotation.y = Math.atan2(b.x2 - b.x1, b.z2 - b.z1);
         group.add(hi);

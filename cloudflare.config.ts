@@ -1,6 +1,6 @@
 import { defineConfig, defineWorker, bindings } from 'cf/config';
 
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
   worker: defineWorker({
     name: 'cokegolf',
     entrypoint: './src/worker.js',
@@ -17,10 +17,13 @@ export default defineConfig({
       runWorkerFirst: ['/api/*'],
     },
     env: {
-      DB: bindings.d1({
-        id: '8a7ed235-eb95-463b-9049-c9d33be9551b',
-        name: 'cokegolf-db',
-      }),
+      // Previews run without the live database, so test rounds can't reach the leaderboard
+      DB: isPreview
+        ? undefined
+        : bindings.d1({
+            id: '8a7ed235-eb95-463b-9049-c9d33be9551b',
+            name: 'cokegolf-db',
+          }),
     },
   }),
-});
+}));

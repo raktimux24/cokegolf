@@ -31,6 +31,8 @@ export class GhostRecorder {
   }
 
   finish(pos) {
+    // A very long hole can fill the recording, but the ghost still has to end in the cup
+    if (this.frames.length >= MAX_SAMPLES) this.frames.pop();
     this.sample(pos, true);
     return this.frames;
   }

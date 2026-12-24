@@ -1,5 +1,6 @@
 import {
   HOLE_BY_ID,
+  MAX_HOLE_STROKES,
   calculateHolePoints,
   getDailySprintHoleIds,
   getSecondsUntilNextUtcMidnight,
@@ -8,7 +9,10 @@ import {
 
 const MAX_GHOST_KEYFRAMES = 450;
 const RATE_LIMIT_WINDOW_SEC = 3600;
-const RATE_LIMIT_MAX_RUNS = 35;
+const RATE_LIMIT_MAX_RUNS = 60; // The Daily invites quick retries
+const RATE_LIMIT_MAX_SHARES = 90;
+const MAX_WATCHED_GHOSTS = 50;
+const ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/;
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -61,8 +65,8 @@ async function hashIp(ip) {
     .join('');
 }
 
-async function checkRateLimit(db, ip) {
-  const ipHash = await hashIp(ip);
+async function checkRateLimit(db, key, maxPerWindow) {
+  const ipHash = await hashIp(key);
   const nowSec = Math.floor(Date.now() / 1000);
   const row = await db
     .prepare('SELECT window_start, count FROM rate_limits WHERE ip_hash = ?')
@@ -79,7 +83,7 @@ async function checkRateLimit(db, ip) {
     return true;
   }
 
-  if (row.count >= RATE_LIMIT_MAX_RUNS) {
+  if (row.count >= maxPerWindow) {
     return false;
   }
 
@@ -153,7 +157,7 @@ async function handleGetGhosts(env, url) {
     .first();
 
   let challengeRow = null;
-  if (challengeId && /^[A-Za-z0-9_-]{6,20}$/.test(challengeId)) {
+  if (challengeId && ID_PATTERN.test(challengeId)) {
     challengeRow = await env.DB.prepare(
       `SELECT run_id, nickname, strokes, points, duration_ms, keyframes_json
        FROM hole_ghosts
@@ -188,7 +192,7 @@ async function handleGetGhosts(env, url) {
 }
 
 async function handleGetChallenge(env, runId) {
-  if (!/^[A-Za-z0-9_-]{6,20}$/.test(runId)) {
+  if (!ID_PATTERN.test(runId)) {
     return jsonResponse({ error: 'Invalid challenge ID' }, 400);
   }
 
@@ -200,7 +204,7 @@ async function handleGetChallenge(env, runId) {
     .first();
 
   if (!run) {
-    return jsonResponse({ error: 'Challenge not found' }, 404);
+    return await getHoleChallenge(env, runId);
   }
 
   return jsonResponse({
@@ -215,6 +219,164 @@ async function handleGetChallenge(env, runId) {
     holes: JSON.parse(run.holes_json),
     createdAt: run.created_at,
   });
+}
+
+// A ghost shared straight after one hole has no finished round behind it
+async function getHoleChallenge(env, runId) {
+  const ghost = await env.DB.prepare(
+    `SELECT nickname, mode, daily_date, hole_id, strokes, points, created_at
+     FROM hole_ghosts WHERE run_id = ? LIMIT 1`
+  )
+    .bind(runId)
+    .first();
+
+  if (!ghost) {
+    return jsonResponse({ error: 'Challenge not found' }, 404);
+  }
+
+  return jsonResponse({
+    id: runId,
+    nickname: ghost.nickname,
+    mode: ghost.mode,
+    dailyDate: ghost.daily_date,
+    holeId: ghost.hole_id,
+    strokes: ghost.strokes,
+    totalPoints: ghost.points,
+    createdAt: ghost.created_at,
+  });
+}
+
+// The day a daily round belongs to, with a few minutes' grace after midnight. Null if it's over
+function acceptedDailyDate(raw) {
+  const today = getUtcDateString();
+  const justBefore = getUtcDateString(new Date(Date.now() - 5 * 60 * 1000));
+  const date = typeof raw === 'string' ? raw : today;
+  return date === today || date === justBefore ? date : null;
+}
+
+function isValidStrokeCount(strokes) {
+  return Number.isInteger(strokes) && strokes >= 1 && strokes <= MAX_HOLE_STROKES;
+}
+
+// Notes that a ghost was beaten, after checking the scores against the stored ones. A problem here
+// never costs the player their own round, even if the ghost_wins table isn't there yet
+async function recordGhostWin(env, beatenId, findWin) {
+  if (typeof beatenId !== 'string' || !ID_PATTERN.test(beatenId)) return;
+  try {
+    const win = await findWin(beatenId);
+    if (!win) return;
+    await env.DB.prepare(
+      `INSERT INTO ghost_wins (ghost_id, hole_id, winner_id, nickname, score, ghost_score, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(beatenId, win.holeId, win.winnerId, win.nickname, win.score, win.ghostScore, new Date().toISOString())
+      .run();
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'ghost_win_error', message: err?.message }));
+  }
+}
+
+// What happened to this device's own ghosts since it last looked, newest first
+async function handleGetGhostWins(env, url) {
+  const ids = (url.searchParams.get('ids') || '')
+    .split(',')
+    .filter((id) => ID_PATTERN.test(id))
+    .slice(0, MAX_WATCHED_GHOSTS);
+  const after = Number(url.searchParams.get('after')) || 0;
+  if (ids.length === 0) return jsonResponse({ wins: [] });
+
+  const { results } = await env.DB.prepare(
+    `SELECT w.id, w.ghost_id, w.hole_id, w.winner_id, w.nickname, w.score, w.ghost_score,
+            r.mode, r.daily_date
+     FROM ghost_wins w LEFT JOIN runs r ON r.id = w.winner_id
+     WHERE w.ghost_id IN (${ids.map(() => '?').join(', ')}) AND w.id > ?
+     ORDER BY w.id DESC
+     LIMIT 25`
+  )
+    .bind(...ids, after)
+    .all();
+
+  return jsonResponse({
+    wins: (results || []).map((w) => ({
+      id: w.id,
+      ghostId: w.ghost_id,
+      holeId: w.hole_id || null,
+      winnerId: w.winner_id,
+      nickname: w.nickname,
+      score: w.score,
+      ghostScore: w.ghost_score,
+      dailyDate: w.mode === 'daily' ? w.daily_date : '',
+    })),
+  });
+}
+
+// Saves the ghost of a single hole so it can be shared mid-round. The game makes up the ID, so the
+// link is ready the moment the player taps Share
+async function handlePostHoleGhost(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const id = String(body?.id || '');
+  const nickname = sanitizeNickname(body?.nickname);
+  const mode = ['daily', 'championship'].includes(body?.mode) ? body.mode : null;
+  const def = HOLE_BY_ID.get(Number(body?.holeId));
+  const strokes = Number(body?.strokes);
+  const keyframes = validateKeyframes(body?.keyframes);
+  if (!/^[a-f0-9]{12}$/.test(id) || !nickname || !mode || !def || !isValidStrokeCount(strokes) || !keyframes) {
+    return jsonResponse({ error: 'Invalid ghost' }, 400);
+  }
+
+  const dailyDate = mode === 'daily' ? acceptedDailyDate(body?.dailyDate) : '';
+  if (dailyDate === null || (mode === 'daily' && !getDailySprintHoleIds(dailyDate).includes(def.id))) {
+    return jsonResponse({ error: 'Daily challenge date expired' }, 400);
+  }
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `share:${ip}`, RATE_LIMIT_MAX_SHARES))) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+
+  // One statement, so an ID can never be added to twice or attached to someone else's round
+  const { meta } = await env.DB.prepare(
+    `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+     WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1)
+       AND NOT EXISTS (SELECT 1 FROM hole_ghosts WHERE run_id = ?1)`
+  )
+    .bind(
+      id,
+      mode,
+      dailyDate,
+      def.id,
+      nickname,
+      strokes,
+      calculateHolePoints(strokes, def.par),
+      keyframes[keyframes.length - 1][0],
+      JSON.stringify(keyframes),
+      new Date().toISOString()
+    )
+    .run();
+
+  if (!meta?.changes) {
+    return jsonResponse({ error: 'Ghost already saved' }, 409);
+  }
+
+  await recordGhostWin(env, body?.beat, async (beatenId) => {
+    const beaten = await env.DB.prepare(
+      'SELECT strokes FROM hole_ghosts WHERE run_id = ? AND hole_id = ? LIMIT 1'
+    )
+      .bind(beatenId, def.id)
+      .first();
+    return (
+      beaten &&
+      strokes < beaten.strokes && { holeId: def.id, winnerId: id, nickname, score: strokes, ghostScore: beaten.strokes }
+    );
+  });
+  return jsonResponse({ ok: true, id });
 }
 
 async function handlePostRun(request, env) {
@@ -242,16 +404,13 @@ async function handlePostRun(request, env) {
     return jsonResponse({ error: 'Invalid endedReason' }, 400);
   }
 
-  const today = getUtcDateString();
   let dailyDate = '';
   let allowedDailyIds = null;
   if (mode === 'daily') {
-    const yesterday = getUtcDateString(new Date(Date.now() - 5 * 60 * 1000));
-    const reqDate = typeof body?.dailyDate === 'string' ? body.dailyDate : today;
-    if (reqDate !== today && reqDate !== yesterday) {
+    dailyDate = acceptedDailyDate(body?.dailyDate);
+    if (dailyDate === null) {
       return jsonResponse({ error: 'Daily challenge date expired' }, 400);
     }
-    dailyDate = reqDate;
     allowedDailyIds = getDailySprintHoleIds(dailyDate);
   }
 
@@ -268,7 +427,7 @@ async function handlePostRun(request, env) {
   }
 
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  const allowed = await checkRateLimit(env.DB, ip);
+  const allowed = await checkRateLimit(env.DB, ip, RATE_LIMIT_MAX_RUNS);
   if (!allowed) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
@@ -288,10 +447,11 @@ async function handlePostRun(request, env) {
     if (!def || seenHoles.has(holeId)) {
       return jsonResponse({ error: 'Invalid or duplicate holeId' }, 400);
     }
-    if (mode === 'daily' && holeId !== allowedDailyIds[i]) {
-      return jsonResponse({ error: 'Hole order does not match Daily Sprint' }, 400);
+    // Any order: a challenge link can start the round on its second or third hole
+    if (mode === 'daily' && !allowedDailyIds.includes(holeId)) {
+      return jsonResponse({ error: 'Hole is not in the Daily Sprint' }, 400);
     }
-    if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) {
+    if (!isValidStrokeCount(strokes)) {
       return jsonResponse({ error: 'Invalid stroke count' }, 400);
     }
 
@@ -360,6 +520,24 @@ async function handlePostRun(request, env) {
 
   await env.DB.batch(statements);
 
+  await recordGhostWin(env, body?.beat, async (beatenId) => {
+    const beaten = await env.DB.prepare(
+      'SELECT total_points FROM runs WHERE id = ? AND mode = ? AND daily_date = ?'
+    )
+      .bind(beatenId, mode, dailyDate)
+      .first();
+    return (
+      beaten &&
+      totalPoints > beaten.total_points && {
+        holeId: 0,
+        winnerId: runId,
+        nickname,
+        score: totalPoints,
+        ghostScore: beaten.total_points,
+      }
+    );
+  });
+
   // Compute player's current rank in that mode
   const rankRow = await env.DB.prepare(
     `SELECT COUNT(*) AS better_count
@@ -415,6 +593,10 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith('/api/')) {
+      // Branch previews have no database, so test rounds never reach the live leaderboard
+      if (!env.DB) {
+        return jsonResponse({ error: 'Leaderboard is off in previews' }, 503);
+      }
       try {
         if (request.method === 'GET' && url.pathname === '/api/daily') {
           return await handleGetDaily(env);
@@ -424,6 +606,12 @@ export default {
         }
         if (request.method === 'GET' && url.pathname === '/api/ghosts') {
           return await handleGetGhosts(env, url);
+        }
+        if (request.method === 'GET' && url.pathname === '/api/ghost-wins') {
+          return await handleGetGhostWins(env, url);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/ghosts') {
+          return await handlePostHoleGhost(request, env);
         }
         if (request.method === 'GET' && url.pathname.startsWith('/api/challenge/')) {
           const runId = url.pathname.slice('/api/challenge/'.length);

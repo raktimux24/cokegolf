@@ -27,7 +27,7 @@ export const MATS = {
   sideSoil: new THREE.MeshStandardMaterial({ color: 0x8b6b4a, flatShading: true, roughness: 0.92 }),
   timber: new THREE.MeshStandardMaterial({ color: 0xc98a52, flatShading: true, roughness: 0.78 }),
   timberDark: new THREE.MeshStandardMaterial({ color: 0x9c6538, flatShading: true, roughness: 0.82 }),
-  cokeRed: new THREE.MeshStandardMaterial({ color: 0xe62635, flatShading: true, roughness: 0.45 }),
+  trimOrange: new THREE.MeshStandardMaterial({ color: 0xf2600c, flatShading: true, roughness: 0.45 }),
   creamWhite: new THREE.MeshStandardMaterial({ color: 0xfffaf0, flatShading: true, roughness: 0.6 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8c97a6, flatShading: true, roughness: 0.9 }),
   cupInterior: new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.9 }),
@@ -159,7 +159,7 @@ export function buildRail(x1, z1, x2, z2, heightFn, railHeight = 0.24, thickness
     const isEnd = i === 0 || i === postCount - 1;
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.07, 0.24),
-      isEnd || i % 2 === 0 ? MATS.cokeRed : MATS.creamWhite
+      isEnd || i % 2 === 0 ? MATS.trimOrange : MATS.creamWhite
     );
     cap.position.set(px, py + railHeight + 0.14, pz);
     cap.castShadow = true;
@@ -218,7 +218,7 @@ export function buildBridge(centerX, centerZ, halfW, halfL, archH) {
       post.castShadow = true;
       bridgeGroup.add(post);
 
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.17), MATS.cokeRed);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.17), MATS.trimOrange);
       cap.position.set(rx, py + 0.76, pz);
       bridgeGroup.add(cap);
       postTops.push(new THREE.Vector3(rx, py + 0.64, pz));
@@ -318,8 +318,8 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
   const mStone = MATS.stone.clone();
   const mTimberDark = MATS.timberDark.clone();
   const mCream = MATS.creamWhite.clone();
-  const mRed = MATS.cokeRed.clone();
-  const fadeMats = [mStone, mTimberDark, mCream, mRed];
+  const mOrange = MATS.trimOrange.clone();
+  const fadeMats = [mStone, mTimberDark, mCream, mOrange];
 
   const pillarW = maxX - gateHalfW;
   const pillarD = pillarHalfD * 2;
@@ -354,12 +354,12 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
   tower.receiveShadow = true;
   wmGroup.add(tower);
 
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.85, 0.18, 6), mRed);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.85, 0.18, 6), mOrange);
   band.position.set(0, archH + 1.2, 0);
   band.rotation.y = Math.PI / 6;
   wmGroup.add(band);
 
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.05, 6), mRed);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.05, 6), mOrange);
   roof.position.set(0, archH + 2.42, 0);
   roof.rotation.y = Math.PI / 6;
   roof.castShadow = true;
@@ -382,7 +382,7 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
   axle.castShadow = true;
   rotorPivot.add(axle);
 
-  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.16, 8), mRed);
+  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.16, 8), mOrange);
   hubCap.rotation.x = Math.PI / 2;
   hubCap.position.z = 0.04;
   hubCap.castShadow = true;
@@ -402,7 +402,7 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
     const lowerLen = windmill.bladeLength * 0.56;
     const sail = new THREE.Mesh(
       new THREE.BoxGeometry(windmill.bladeHalfW * 2, lowerLen, 0.03),
-      b % 2 === 0 ? mRed : mCream
+      b % 2 === 0 ? mOrange : mCream
     );
     sail.position.set(0.06, windmill.bladeLength * 0.24 + lowerLen / 2, 0.05);
     sail.castShadow = true;
@@ -412,7 +412,7 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
     const tipLen = windmill.bladeLength * 0.18;
     const tip = new THREE.Mesh(
       new THREE.BoxGeometry(windmill.bladeHalfW * 2, tipLen, 0.03),
-      b % 2 === 0 ? mCream : mRed
+      b % 2 === 0 ? mCream : mOrange
     );
     tip.position.set(0.06, windmill.bladeLength * 0.8 + tipLen / 2 + 0.01, 0.05);
     tip.castShadow = true;
@@ -439,7 +439,7 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   group.add(matMesh);
 
   [-0.58, 0.58].forEach((offset) => {
-    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), MATS.cokeRed);
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), MATS.trimOrange);
     marker.position.set(tee.x + offset, teeY + 0.08, tee.z);
     marker.castShadow = true;
     group.add(marker);
@@ -469,7 +469,7 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   pole.castShadow = true;
   flagGroup.add(pole);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), MATS.cokeRed);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), MATS.trimOrange);
   finial.position.y = 2.38;
   flagGroup.add(finial);
 
@@ -480,7 +480,7 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   flagShape.closePath();
 
   const flagGeo = new THREE.ExtrudeGeometry(flagShape, { depth: 0.02, bevelEnabled: false });
-  const flagMesh = new THREE.Mesh(flagGeo, MATS.cokeRed);
+  const flagMesh = new THREE.Mesh(flagGeo, MATS.trimOrange);
   flagMesh.position.set(0.02, 2.29, -0.01);
   flagMesh.castShadow = true;
   flagGroup.add(flagMesh);

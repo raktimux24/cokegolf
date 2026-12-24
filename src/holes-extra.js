@@ -10,7 +10,7 @@ import {
   buildWindmillStructure,
 } from './holes.js';
 
-// Helper: bouncy circular pine-log bumper with Coke-red ring
+// Helper: bouncy circular pine-log bumper with orange ring
 function createBumperMesh(x, y, z, r = 0.36) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
@@ -26,7 +26,7 @@ function createBumperMesh(x, y, z, r = 0.36) {
 
   const ring = new THREE.Mesh(
     new THREE.CylinderGeometry(r + 0.025, r + 0.025, 0.12, 12),
-    MATS.cokeRed
+    MATS.trimOrange
   );
   ring.position.y = 0.16;
   ring.castShadow = true;
@@ -102,11 +102,11 @@ export function createHole4() {
         group.add(buildRail(w.x1, w.z1, w.x2, w.z2, flat));
       });
 
-      // Highlighted Coke-red trim along the 45° bank bumper so players spot the bank shot!
+      // Highlighted orange trim along the 45° bank bumper so players spot the bank shot!
       const bankLen = Math.hypot(0.2 - -1.7, -4.9 - -3.0);
       const bankHighlight = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.1, bankLen),
-        MATS.cokeRed
+        MATS.trimOrange
       );
       bankHighlight.position.set(-0.75, 0.25, -3.95);
       bankHighlight.rotation.y = Math.atan2(0.2 - -1.7, -4.9 - -3.0);
@@ -570,7 +570,7 @@ export function createHole8() {
         // Red-and-white chevron top cap for crisp visibility
         const topStripe = new THREE.Mesh(
           new THREE.BoxGeometry(gate1.halfW * 2 + 0.02, 0.08, gate1.halfD * 2 + 0.02),
-          MATS.cokeRed
+          MATS.trimOrange
         );
         topStripe.position.y = 0.44;
         g.add(topStripe);
@@ -701,7 +701,7 @@ export function createHole9() {
 }
 
 // ============================================================================
-// HOLE 10: COKEGOLF PEAK — Grand Finale: Bridge + Bumpers + Windmill + Summit!
+// HOLE 10: PUTTER'S PEAK — Grand Finale: Bridge + Bumpers + Windmill + Summit!
 // ============================================================================
 export function createHole10() {
   const minX = -2.0;
@@ -793,7 +793,7 @@ export function createHole10() {
 
   return {
     id: 10,
-    name: 'CokeGolf Peak',
+    name: "Putter's Peak",
     par: 4,
     tee,
     cup,

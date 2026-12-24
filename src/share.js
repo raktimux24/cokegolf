@@ -1,5 +1,7 @@
 import { calculateHolePoints } from './shared/course-data.js';
 
+export const GAME_NAME = 'Beat My Putt';
+
 function holeEmoji(strokes, par, isFailed) {
   if (isFailed) return '💧';
   if (typeof strokes !== 'number') return '⬜';
@@ -12,33 +14,59 @@ function holeEmoji(strokes, par, isFailed) {
   return '🟠';
 }
 
-export function buildChallengeShareText({
-  nickname,
-  mode,
-  dailyDate,
-  totalPoints,
-  holes,
-  scores,
-  endedEarly,
-  failedHoleIdx,
-  runId,
-}) {
-  const modeTitle = mode === 'daily' ? `Daily Sprint (${dailyDate})` : '15-Hole Championship';
-  const emojis = holes
-    .map((h, i) => holeEmoji(scores[i], h.par, endedEarly && i === failedHoleIdx))
-    .join('');
-  const origin = window.location.origin;
-  const link = runId ? `${origin}/?challenge=${encodeURIComponent(runId)}` : origin;
+export function createShareId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
+export function challengeLink(runId) {
+  return `${window.location.origin}/?challenge=${encodeURIComponent(runId)}`;
+}
+
+export function buildHoleShareText(hole, strokes, link) {
+  const feat =
+    strokes === 1
+      ? `I got a hole in one on ${hole.name}!`
+      : `I sank ${hole.name} in ${strokes} (par ${hole.par}).`;
   return [
-    `⛳ CokeGolf — ${modeTitle}`,
-    `👤 ${nickname}: ${totalPoints.toLocaleString()} pts`,
-    emojis,
-    runId ? `⚔️ Beat my ghost: ${link}` : link,
+    `⛳ ${GAME_NAME}: ${feat}`,
+    link ? `👻 Race my ghost and beat it: ${link}` : `Can you beat it? ${window.location.origin}`,
   ].join('\n');
 }
 
-export async function copyShareSummary(text) {
+export function buildRoundShareText({ nickname, mode, dailyDate, totalPoints, holes, scores, failedHoleIdx, runId }) {
+  const modeTitle = mode === 'daily' ? `Daily Sprint (${dailyDate})` : '15-Hole Championship';
+  return [
+    `⛳ ${GAME_NAME}: ${modeTitle}`,
+    `👤 ${nickname}: ${totalPoints.toLocaleString()} pts`,
+    holes.map((h, i) => holeEmoji(scores[i], h.par, i === failedHoleIdx)).join(''),
+    runId
+      ? `👻 Race my ghost and beat it: ${challengeLink(runId)}`
+      : `Can you beat it? ${window.location.origin}`,
+  ].join('\n');
+}
+
+// Opens WhatsApp with the message written; the player only picks who gets it
+export function whatsAppLink(text) {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+// Phones get their own share sheet, computers get the message copied.
+// Answers 'shared', 'cancelled', 'copied' or 'failed'
+export async function shareText(text, useShareSheet) {
+  if (useShareSheet && navigator.share) {
+    try {
+      await navigator.share({ text });
+      return 'shared';
+    } catch (err) {
+      if (err?.name === 'AbortError') return 'cancelled';
+      // No share sheet after all, so copy instead
+    }
+  }
+  return (await copyText(text)) ? 'copied' : 'failed';
+}
+
+async function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -71,7 +99,6 @@ export function downloadScorecardPng({
   rankLabel,
   holes,
   scores,
-  endedEarly,
   failedHoleIdx,
   runId,
 }) {
@@ -84,20 +111,19 @@ export function downloadScorecardPng({
   ctx.fillStyle = '#fffcf5';
   ctx.fillRect(0, 0, 1200, 630);
 
-  // Coca-Cola crimson header band
+  // Orange header band with a jagged alpine skyline cut out of its lower edge
   const grad = ctx.createLinearGradient(0, 0, 1200, 170);
-  grad.addColorStop(0, '#e30613');
-  grad.addColorStop(0.55, '#f40009');
-  grad.addColorStop(1, '#b91825');
+  grad.addColorStop(0, '#f2600c');
+  grad.addColorStop(1, '#ff8a1f');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1200, 175);
-
-  // Dynamic white ribbon wave along bottom of header
+  ctx.fillRect(0, 0, 1200, 178);
   ctx.beginPath();
-  ctx.moveTo(0, 152);
-  ctx.bezierCurveTo(320, 118, 580, 186, 1200, 140);
+  ctx.moveTo(0, 178);
+  [
+    [0, 164], [90, 146], [170, 166], [290, 140], [390, 168], [500, 150], [610, 167],
+    [730, 142], [830, 166], [940, 148], [1040, 168], [1130, 144], [1200, 160],
+  ].forEach(([x, y]) => ctx.lineTo(x, y));
   ctx.lineTo(1200, 178);
-  ctx.lineTo(0, 178);
   ctx.closePath();
   ctx.fillStyle = '#fffcf5';
   ctx.fill();
@@ -106,21 +132,21 @@ export function downloadScorecardPng({
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 64px "Fredoka", "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('CokeGolf', 56, 86);
+  ctx.fillText(GAME_NAME, 56, 78);
 
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
   const modeLabel = mode === 'daily' ? `DAILY 3-HOLE SPRINT • ${dailyDate}` : '15-HOLE ALPINE CHAMPIONSHIP';
-  ctx.fillText(modeLabel, 58, 122);
+  ctx.fillText(modeLabel, 58, 114);
 
   // Right score hero block
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 56px "Fredoka", "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(`${totalPoints.toLocaleString()} pts`, 1144, 86);
+  ctx.fillText(`${totalPoints.toLocaleString()} pts`, 1144, 78);
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText(`${nickname}  •  ${rankLabel}`, 1144, 122);
+  ctx.fillText(`${nickname}  •  ${rankLabel}`, 1144, 114);
 
   // Hole result pills grid (up to 5 columns)
   const cols = holes.length <= 3 ? 3 : 5;
@@ -137,19 +163,10 @@ export function downloadScorecardPng({
     const y = startY + row * (cardH + 14);
 
     const hasScore = typeof scores[i] === 'number';
-    const isFailed = endedEarly && i === failedHoleIdx;
     const pts = hasScore ? calculateHolePoints(scores[i], h.par) : 0;
 
-    ctx.fillStyle = isFailed
-      ? 'rgba(230, 38, 53, 0.09)'
-      : hasScore
-      ? 'rgba(29, 107, 82, 0.08)'
-      : 'rgba(26, 36, 51, 0.04)';
-    ctx.strokeStyle = isFailed
-      ? 'rgba(230, 38, 53, 0.35)'
-      : hasScore
-      ? 'rgba(29, 107, 82, 0.22)'
-      : 'rgba(26, 36, 51, 0.1)';
+    ctx.fillStyle = hasScore ? 'rgba(29, 107, 82, 0.08)' : 'rgba(26, 36, 51, 0.04)';
+    ctx.strokeStyle = hasScore ? 'rgba(29, 107, 82, 0.22)' : 'rgba(26, 36, 51, 0.1)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(x, y, cardW, cardH, 16);
@@ -157,7 +174,7 @@ export function downloadScorecardPng({
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#e62635';
+    ctx.fillStyle = '#b84300';
     ctx.font = '800 15px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`HOLE ${h.id} • PAR ${h.par}`, x + 16, y + 30);
 
@@ -170,9 +187,9 @@ export function downloadScorecardPng({
     if (hasScore) {
       ctx.fillStyle = scores[i] <= h.par ? '#1d6b52' : '#4e6380';
       ctx.fillText(`${scores[i]} st  (+${pts})`, x + 16, y + cardH - 22);
-    } else if (isFailed) {
-      ctx.fillStyle = '#e62635';
-      ctx.fillText('DNF (0 pts)', x + 16, y + cardH - 22);
+    } else if (i === failedHoleIdx) {
+      ctx.fillStyle = '#b84300';
+      ctx.fillText('Splash! (0 pts)', x + 16, y + cardH - 22);
     } else {
       ctx.fillStyle = '#8a97a6';
       ctx.fillText('—', x + 16, y + cardH - 22);
@@ -184,12 +201,12 @@ export function downloadScorecardPng({
   ctx.fillStyle = '#5a687c';
   ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
   const footerText = runId
-    ? `Play & race this ghost at cokegolf.meetslimshady07.workers.dev/?challenge=${runId}`
-    : 'Play free at cokegolf.meetslimshady07.workers.dev';
+    ? `Race this ghost at ${challengeLink(runId).replace('https://', '')}`
+    : `Play free at ${window.location.host}`;
   ctx.fillText(footerText, 600, 594);
 
   const link = document.createElement('a');
-  link.download = `cokegolf-${mode}-${nickname.toLowerCase().replace(/\s+/g, '-')}.png`;
+  link.download = `beat-my-putt-${mode}-${nickname.toLowerCase().replace(/\s+/g, '-')}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }
