@@ -1430,7 +1430,8 @@ select {
 
 /* Phone on its side: very little height */
 @media (max-height: 500px) {
-  .touch .brand-pill { display: none; }
+  .touch .brand-pill,
+  .touch .challenge-hud-pill { display: none; }
   .touch .title-card {
     max-width: 640px;
     padding: 14px 20px;
