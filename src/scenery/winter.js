@@ -201,9 +201,9 @@ export function createWinterValley(landmarks) {
   );
   group.add(
     scatter(snowman(), [
-      { x: -4.3, y: -0.35, z: -12.9, turn: 0.35, scale: 1.1 },
-      { x: 4.5, y: -0.35, z: -13.1, turn: -0.4, scale: 0.95 },
-      { x: 6.6, y: -0.35, z: 11.2, turn: -1.2 },
+      { x: -6.9, y: -0.35, z: -12.4, turn: 0.45, scale: 1.1 },
+      { x: 6.8, y: -0.35, z: -13.1, turn: -0.45, scale: 0.95 },
+      { x: 7.2, y: -0.35, z: 11.2, turn: -1.2 },
     ])
   );
 
@@ -384,7 +384,7 @@ export function createSnowfall(count) {
     new THREE.PointsMaterial({
       map: flakeTexture(),
       color: 0xffffff,
-      size: 0.13,
+      size: 0.18,
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
