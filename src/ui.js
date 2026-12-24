@@ -528,7 +528,7 @@ export class GameUI {
         totalPoints += pts;
         playedCount += 1;
         tr.innerHTML = `
-          <td><strong>#${h.id}</strong></td>
+          <td><strong>#${h.number ?? i + 1}</strong></td>
           <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td><strong>${st}</strong></td>
@@ -536,7 +536,7 @@ export class GameUI {
         `;
       } else if (i === failedHoleIdx) {
         tr.innerHTML = `
-          <td><strong>#${h.id}</strong></td>
+          <td><strong>#${h.number ?? i + 1}</strong></td>
           <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td>💧</td>
@@ -544,7 +544,7 @@ export class GameUI {
         `;
       } else {
         tr.innerHTML = `
-          <td><strong>#${h.id}</strong></td>
+          <td><strong>#${h.number ?? i + 1}</strong></td>
           <td>${escapeHtml(h.name)}</td>
           <td>${h.par}</td>
           <td>—</td>

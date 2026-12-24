@@ -225,7 +225,7 @@ function curlingStone({ r, color }) {
 //   hazard    what lies outside the areas: { type: 'water' | 'oob', height }
 //   cliff     rock bands for the sides (see buildBank)
 //   curbs     more walls, as { x1, z1, x2, z2 }, for what decorate draws
-//   stones    loose curling stones, as { x, z, r, color }
+//   stones    loose curling stones, as { x, z, r, color }. build(stone) makes them look like something else
 //   decorate  adds to the group what's special about the hole, and may return an update(dt, elapsed)
 export function makeHole({
   id,
@@ -312,7 +312,7 @@ export function makeHole({
 
       const stoneMeshes = (slide || []).map((stone, i) => {
         Object.assign(stone, stones[i], { vx: 0, vz: 0 }); // Back in place for each new try
-        const mesh = curlingStone(stone);
+        const mesh = (stone.build || curlingStone)(stone);
         group.add(mesh);
         return mesh;
       });
