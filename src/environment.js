@@ -200,55 +200,8 @@ function createFlowerPatch(seed) {
   return group;
 }
 
-// Draw authentic Spencerian-style Coca-Cola script with classic top & bottom C-flourishes
-function drawCocaColaWordmark(ctx, cx, cy, fontSize, text = 'Coca-Cola') {
-  ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#ffffff';
-  ctx.font = `${fontSize}px "Satisfy", Georgia, cursive`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy);
-
-  if (text === 'Coca-Cola') {
-    const w = ctx.measureText(text).width;
-    const leftX = cx - w * 0.45;
-    const midX = cx + w * 0.04;
-    const rightX = cx + w * 0.46;
-
-    // Top Spencerian swash sweeping from the first 'C' over 'oca'
-    ctx.lineWidth = Math.max(3, fontSize * 0.045);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(leftX + w * 0.06, cy - fontSize * 0.34);
-    ctx.bezierCurveTo(
-      leftX + w * 0.16,
-      cy - fontSize * 0.56,
-      midX - w * 0.12,
-      cy - fontSize * 0.52,
-      midX - w * 0.02,
-      cy - fontSize * 0.32
-    );
-    ctx.stroke();
-
-    // Bottom Spencerian tail sweeping from the second 'C' under 'ola'
-    ctx.beginPath();
-    ctx.moveTo(midX + w * 0.03, cy + fontSize * 0.28);
-    ctx.bezierCurveTo(
-      midX + w * 0.14,
-      cy + fontSize * 0.44,
-      rightX - w * 0.08,
-      cy + fontSize * 0.42,
-      rightX + w * 0.02,
-      cy + fontSize * 0.24
-    );
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// Procedural high-DPI Coca-Cola Arena banner texture
-function createCokeBannerTexture(headline = 'Coca-Cola', subtitle = 'ALPINE ARENA') {
+// Course sign: orange sunrise, snowy skyline and the game's name
+function createSignTexture(subtitle) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 320;
@@ -258,87 +211,46 @@ function createCokeBannerTexture(headline = 'Coca-Cola', subtitle = 'ALPINE AREN
   tex.anisotropy = 4;
 
   const paint = () => {
-    // Iconic Coca-Cola Red gradient
-    const grad = ctx.createLinearGradient(0, 0, 1024, 320);
-    grad.addColorStop(0, '#e30613');
-    grad.addColorStop(0.5, '#f40009');
-    grad.addColorStop(1, '#c4000a');
-    ctx.fillStyle = grad;
+    const sky = ctx.createLinearGradient(0, 0, 0, 320);
+    sky.addColorStop(0, '#f2600c');
+    sky.addColorStop(1, '#ffa534');
+    ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 1024, 320);
 
-    // Subtle white inner border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(14, 14, 996, 292);
+    // Low-poly peaks along the bottom, each with a lit and a shaded side
+    [
+      [40, 150, 110], [250, 120, 90], [470, 140, 100], [700, 125, 95], [900, 160, 120],
+    ].forEach(([x, w, h]) => {
+      ctx.fillStyle = '#fffaf0';
+      ctx.beginPath();
+      ctx.moveTo(x - w, 320);
+      ctx.lineTo(x, 320 - h);
+      ctx.lineTo(x + w, 320);
+      ctx.fill();
+      ctx.fillStyle = '#ffd9b0';
+      ctx.beginPath();
+      ctx.moveTo(x, 320 - h);
+      ctx.lineTo(x + w, 320);
+      ctx.lineTo(x + w * 0.2, 320);
+      ctx.fill();
+    });
 
-    // Classic white dynamic ribbon wave
-    ctx.beginPath();
-    ctx.moveTo(0, 245);
-    ctx.bezierCurveTo(260, 195, 420, 295, 720, 235);
-    ctx.bezierCurveTo(860, 205, 950, 225, 1024, 210);
-    ctx.lineTo(1024, 245);
-    ctx.bezierCurveTo(930, 260, 840, 235, 700, 265);
-    ctx.bezierCurveTo(410, 320, 250, 225, 0, 272);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.fill();
-
-    // Script wordmark with shadow
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 4;
-    drawCocaColaWordmark(ctx, 512, 132, 134, headline);
-    ctx.restore();
-
-    // Crisp subtitle badge
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(subtitle, 512, 278);
-
-    tex.needsUpdate = true;
-  };
-
-  paint();
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(paint);
-  }
-  return tex;
-}
-
-// Wraparound Coca-Cola can label texture
-function createCokeCanTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-
-  const paint = () => {
-    ctx.fillStyle = '#f40009';
-    ctx.fillRect(0, 0, 1024, 512);
-
-    // Silver top & bottom rim bands
-    ctx.fillStyle = '#e5e7eb';
-    ctx.fillRect(0, 0, 1024, 24);
-    ctx.fillRect(0, 488, 1024, 24);
-
-    // White dynamic wave
-    ctx.beginPath();
-    ctx.moveTo(0, 355);
-    ctx.bezierCurveTo(280, 280, 520, 420, 1024, 330);
-    ctx.lineTo(1024, 366);
-    ctx.bezierCurveTo(520, 456, 280, 316, 0, 388);
-    ctx.closePath();
+    ctx.font = '700 142px "Fredoka", Arial, sans-serif';
+    ctx.fillStyle = '#1a2433';
+    ctx.fillText('Beat My Putt', 512, 121);
     ctx.fillStyle = '#ffffff';
-    ctx.fill();
+    ctx.fillText('Beat My Putt', 512, 113);
 
-    drawCocaColaWordmark(ctx, 256, 232, 86, 'Coca-Cola');
-    drawCocaColaWordmark(ctx, 768, 232, 86, 'Coca-Cola');
+    ctx.fillStyle = '#1a2433';
+    ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.beginPath();
+    ctx.roundRect(512 - 260, 226, 520, 56, 28);
+    ctx.fill();
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(subtitle, 512, 256);
+
     tex.needsUpdate = true;
   };
 
@@ -349,7 +261,7 @@ function createCokeCanTexture() {
   return tex;
 }
 
-function createCokeBillboard(width, height, headline, subtitle, bannerTex) {
+function createBillboard(width, height, signTex) {
   const group = new THREE.Group();
 
   const postMat = new THREE.MeshStandardMaterial({ color: 0x7c4d32, flatShading: true, roughness: 0.85 });
@@ -371,9 +283,9 @@ function createCokeBillboard(width, height, headline, subtitle, bannerTex) {
   frame.receiveShadow = true;
   group.add(frame);
 
-  // Front & back Coca-Cola branded faces
+  // Front & back faces
   const faceMat = new THREE.MeshStandardMaterial({
-    map: bannerTex || createCokeBannerTexture(headline, subtitle),
+    map: signTex,
     roughness: 0.42,
   });
   const front = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
@@ -388,10 +300,10 @@ function createCokeBillboard(width, height, headline, subtitle, bannerTex) {
   return group;
 }
 
-function createGiantCokeCan(canTex, scale = 1) {
+// Giant golf ball on a tee, on a stone plinth
+function createGiantGolfBall(scale = 1) {
   const group = new THREE.Group();
 
-  // Stone pedestal
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 1.12, 0.45, 8),
     new THREE.MeshStandardMaterial({ color: 0x8c97a6, flatShading: true, roughness: 0.9 })
@@ -401,32 +313,29 @@ function createGiantCokeCan(canTex, scale = 1) {
   base.receiveShadow = true;
   group.add(base);
 
-  // Main cylindrical can body
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.68, 0.68, 1.95, 18),
-    new THREE.MeshStandardMaterial({ map: canTex, roughness: 0.28, metalness: 0.18 })
+  const tee = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.13, 0.8, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf2600c, flatShading: true, roughness: 0.5 })
   );
-  body.position.y = 0.45 + 0.975;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
+  tee.position.y = 0.45 + 0.4;
+  tee.castShadow = true;
+  group.add(tee);
 
-  // Tapered silver aluminum top & bottom bevels
-  const silverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.72 });
-  const topRim = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.68, 0.18, 18), silverMat);
-  topRim.position.y = 0.45 + 1.95 + 0.09;
-  topRim.castShadow = true;
-  group.add(topRim);
-
-  const botRim = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.58, 0.14, 18), silverMat);
-  botRim.position.y = 0.45 + 0.07;
-  group.add(botRim);
+  // Flat-shaded facets read as dimples from a distance
+  const ball = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.82, 3),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.35 })
+  );
+  ball.position.y = 1.25 + 0.74;
+  ball.castShadow = true;
+  ball.receiveShadow = true;
+  group.add(ball);
 
   group.scale.setScalar(scale);
   return group;
 }
 
-function createCokeUmbrella(x, z) {
+function createUmbrella(x, z) {
   const group = new THREE.Group();
   group.position.set(x, -0.35, z);
 
@@ -438,16 +347,16 @@ function createCokeUmbrella(x, z) {
   pole.castShadow = true;
   group.add(pole);
 
-  // Alternating red & white low-poly canopy wedges
+  // Alternating orange & cream low-poly canopy wedges
   const canopy = new THREE.Group();
   canopy.position.y = 2.05;
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xf40009, flatShading: true, roughness: 0.5 });
+  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf2600c, flatShading: true, roughness: 0.5 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, flatShading: true, roughness: 0.55 });
   const segs = 8;
   for (let i = 0; i < segs; i++) {
     const wedge = new THREE.Mesh(
       new THREE.ConeGeometry(1.35, 0.52, 3, 1, false),
-      i % 2 === 0 ? redMat : whiteMat
+      i % 2 === 0 ? orangeMat : whiteMat
     );
     wedge.rotation.y = (i / segs) * Math.PI * 2;
     wedge.scale.set(0.45, 1, 1);
@@ -569,7 +478,7 @@ function createFlyingBird(color = 0xffffff) {
   return group;
 }
 
-// Build the full alpine valley backdrop + drifting clouds + Coca-Cola Arena branding
+// Build the full alpine valley backdrop + drifting clouds + course signs
 export function createMountainEnvironment(scene) {
   const envGroup = new THREE.Group();
   const rand = mulberry32(4207);
@@ -730,41 +639,37 @@ export function createMountainEnvironment(scene) {
     clouds.push(cloud);
   }
 
-  // ---- Coca-Cola Alpine Arena Branding ----
-  const mainBannerTex = createCokeBannerTexture('Coca-Cola', 'ALPINE MINI GOLF ARENA');
-  const sideBannerTex = createCokeBannerTexture('Coca-Cola', 'ICE COLD REFRESHMENT');
-  const canTex = createCokeCanTexture();
+  // ---- Course Signs & Landmarks ----
+  const mainSignTex = createSignTexture('ALPINE MINI GOLF');
+  const sideSignTex = createSignTexture('RACE THE GHOST');
 
   // Hero stadium billboard behind the course horizon (-Z)
-  const heroBoard = createCokeBillboard(6.4, 2.0, 'Coca-Cola', 'ALPINE MINI GOLF ARENA', mainBannerTex);
+  const heroBoard = createBillboard(6.4, 2.0, mainSignTex);
   heroBoard.position.set(0, -0.35, -14.2);
   envGroup.add(heroBoard);
 
   // Angled side stadium boards framing the left & right meadow
-  const leftBoard = createCokeBillboard(4.6, 1.5, 'Coca-Cola', 'ICE COLD REFRESHMENT', sideBannerTex);
+  const leftBoard = createBillboard(4.6, 1.5, sideSignTex);
   leftBoard.position.set(-9.4, -0.35, -3.2);
   leftBoard.rotation.y = 0.72;
   envGroup.add(leftBoard);
 
-  const rightBoard = createCokeBillboard(4.6, 1.5, 'Coca-Cola', 'ICE COLD REFRESHMENT', sideBannerTex);
+  const rightBoard = createBillboard(4.6, 1.5, sideSignTex);
   rightBoard.position.set(10.6, -0.35, -2.0);
   rightBoard.rotation.y = -0.78;
   envGroup.add(rightBoard);
 
-  // Giant iconic Coca-Cola cans on stone plinths
-  const leftCan = createGiantCokeCan(canTex, 1.05);
-  leftCan.position.set(-7.6, -0.35, 3.8);
-  leftCan.rotation.y = 0.6;
-  envGroup.add(leftCan);
+  const leftBall = createGiantGolfBall(1.05);
+  leftBall.position.set(-7.6, -0.35, 3.8);
+  envGroup.add(leftBall);
 
-  const rightCan = createGiantCokeCan(canTex, 1.05);
-  rightCan.position.set(8.6, -0.35, 4.4);
-  rightCan.rotation.y = -0.6;
-  envGroup.add(rightCan);
+  const rightBall = createGiantGolfBall(1.05);
+  rightBall.position.set(8.6, -0.35, 4.4);
+  envGroup.add(rightBall);
 
-  // Red-and-white Coca-Cola alpine resort umbrellas
-  envGroup.add(createCokeUmbrella(-8.4, -8.8));
-  envGroup.add(createCokeUmbrella(9.2, -8.4));
+  // Alpine resort umbrellas
+  envGroup.add(createUmbrella(-8.4, -8.8));
+  envGroup.add(createUmbrella(9.2, -8.4));
 
   // ---- Meandering Alpine Cows in the outer grasslands (strictly outside all course fairways) ----
   const cows = [];

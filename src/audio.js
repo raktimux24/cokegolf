@@ -1,4 +1,4 @@
-// Procedural Web Audio sound engine + background music player for CokeGolf
+// Procedural Web Audio sound engine + background music player for Beat My Putt
 const BGM_TRACKS = [
   { title: 'Beyond The Zenith', src: '/audio/beyond_the_zenith.mp3' },
   { title: 'Touching The Horizon', src: '/audio/touching_the_horizon.mp3' },

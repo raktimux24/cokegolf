@@ -118,6 +118,7 @@ export async function fetchDailyChallenge() {
     holeIds: getDailySprintHoleIds(date),
     resetsInSeconds: 0,
     topRun: null,
+    offline: true,
   };
 }
 
@@ -156,6 +157,27 @@ export async function fetchChallengeRun(runId) {
     // ignore
   }
   return null;
+}
+
+// Saves one hole's ghost for a challenge link. keepalive lets the upload finish even though the
+// player has just been switched to WhatsApp
+export async function saveSharedGhost(payload) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch('/api/ghosts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      });
+      // 409 means the first try got through and only its answer was lost
+      if (res.ok || res.status === 409) return true;
+      if (res.status < 500) return false;
+    } catch {
+      // try once more
+    }
+  }
+  return false;
 }
 
 export async function submitRun(payload) {

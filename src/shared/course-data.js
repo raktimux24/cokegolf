@@ -1,4 +1,8 @@
 // Shared official course definitions, scoring rules, and Daily 3-Hole Sprint seed
+
+// Highest stroke count a hole can record. Splashes add strokes, so a rough hole can run long
+export const MAX_HOLE_STROKES = 99;
+
 export const HOLE_DEFS = [
   { id: 1, name: 'Alpine Meadow', par: 2, tier: 'classic' },
   { id: 2, name: 'Timber Creek', par: 3, tier: 'classic' },
@@ -9,7 +13,7 @@ export const HOLE_DEFS = [
   { id: 7, name: 'Glacier Bowl', par: 3, tier: 'hard' },
   { id: 8, name: 'Sawmill Gate', par: 3, tier: 'hard' },
   { id: 9, name: 'Alpine Rollercoaster', par: 4, tier: 'hard' },
-  { id: 10, name: 'CokeGolf Peak', par: 4, tier: 'hard' },
+  { id: 10, name: "Putter's Peak", par: 4, tier: 'hard' },
   { id: 11, name: 'Avalanche Zigzag', par: 4, tier: 'hard' },
   { id: 12, name: 'Rapid Crossing', par: 4, tier: 'extreme' },
   { id: 13, name: 'Twin Cyclone', par: 4, tier: 'extreme' },
@@ -51,6 +55,7 @@ export function getDailySprintHoleIds(utcDateStr = getUtcDateString()) {
   const hards = HOLE_DEFS.filter((h) => h.tier === 'hard').map((h) => h.id);
   const extremes = HOLE_DEFS.filter((h) => h.tier === 'extreme').map((h) => h.id);
 
+  // The old name stays in the seed: changing it would swap the daily holes mid-day
   const seed = fnv1aHash(`cokegolf-daily:${utcDateStr}`);
   const cIdx = seed % classics.length;
   const hIdx = ((seed >>> 8) + Math.floor(seed / 7)) % hards.length;

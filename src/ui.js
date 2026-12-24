@@ -1,4 +1,5 @@
-import { calculateHolePoints } from './shared/course-data.js';
+import { HOLE_BY_ID, calculateHolePoints } from './shared/course-data.js';
+import { whatsAppLink } from './share.js';
 import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
 
 export { calculateHolePoints };
@@ -19,6 +20,17 @@ function scoreCallout(strokes, par) {
   if (diff === 1) return { label: 'BOGEY', cls: 'over-par' };
   if (diff === 2) return { label: 'DOUBLE BOGEY', cls: 'over-par' };
   return { label: `+${diff} OVER PAR`, cls: 'over-par' };
+}
+
+function strokesText(n) {
+  return `${n} stroke${n === 1 ? '' : 's'}`;
+}
+
+function ghostVerdict(rival, strokes, rivalStrokes) {
+  const gap = rivalStrokes - strokes;
+  if (gap > 0) return { text: `You beat ${rival}'s ghost by ${strokesText(gap)}!`, cls: 'won' };
+  if (gap < 0) return { text: `${rival}'s ghost won by ${strokesText(-gap)}`, cls: 'lost' };
+  return { text: `You tied ${rival}'s ghost`, cls: 'tied' };
 }
 
 function courseRank(totalPoints, holeCount) {
@@ -84,6 +96,12 @@ export class GameUI {
       completePar: document.getElementById('complete-par'),
       completeDiff: document.getElementById('complete-diff'),
       btnNextLabel: document.getElementById('btn-next-label'),
+      completeVerdict: document.getElementById('complete-verdict'),
+      holeSharePrompt: document.getElementById('hole-share-prompt'),
+      btnHoleWhatsApp: document.getElementById('btn-hole-whatsapp'),
+      btnRoundWhatsApp: document.getElementById('btn-round-whatsapp'),
+      btnRoundShare: document.getElementById('btn-share-challenge'),
+      btnStart: document.getElementById('btn-start'),
       scorecardOverlay: document.getElementById('scorecard-overlay'),
       scorecardTitle: document.getElementById('scorecard-title'),
       scorecardBody: document.getElementById('scorecard-body'),
@@ -126,7 +144,9 @@ export class GameUI {
     document.getElementById('btn-play-again').addEventListener('click', () => this.cb.onPlayAgain());
     document.getElementById('btn-reset-ball').addEventListener('click', () => this.cb.onResetBall());
     document.getElementById('btn-reset-cam').addEventListener('click', () => this.cb.onResetCam());
-    document.getElementById('btn-share-challenge').addEventListener('click', () => this.cb.onShareChallenge());
+    this.el.btnRoundShare.addEventListener('click', () => this.cb.onShareRound());
+    document.getElementById('btn-hole-share').addEventListener('click', () => this.cb.onShareHole());
+    this.el.btnHoleWhatsApp.addEventListener('click', () => this.cb.onWhatsAppHole());
     document.getElementById('btn-download-card').addEventListener('click', () => this.cb.onDownloadCard());
 
     document.getElementById('btn-title-leaderboard').addEventListener('click', () => {
@@ -179,9 +199,23 @@ export class GameUI {
     this.selectedMode = mode === 'daily' ? 'daily' : 'championship';
     this.el.btnModeChampionship.classList.toggle('active', this.selectedMode === 'championship');
     this.el.btnModeDaily.classList.toggle('active', this.selectedMode === 'daily');
-    this.el.btnStartLabel.textContent =
-      this.selectedMode === 'daily' ? 'Start Daily Sprint' : 'Tee Off';
+    this.updateStartLabel();
     this.cb.onModeChanged?.(this.selectedMode);
+  }
+
+  updateStartLabel() {
+    this.el.btnStartLabel.textContent = this.holeChallenge
+      ? 'Race the Ghost'
+      : this.selectedMode === 'daily'
+      ? 'Start Daily Sprint'
+      : 'Tee Off';
+  }
+
+  // Hold the start button while a challenge link loads, or the round could begin without its ghost
+  setChallengeLoading(loading) {
+    this.el.btnStart.disabled = loading;
+    if (loading) this.el.btnStartLabel.textContent = 'Fetching the ghost…';
+    else this.updateStartLabel();
   }
 
   setStreak(count) {
@@ -203,17 +237,27 @@ export class GameUI {
   }
 
   setChallengeBanner(challengeRun) {
+    this.holeChallenge = challengeRun?.holeId ? challengeRun : null;
+    this.updateStartLabel();
     if (!challengeRun) {
       this.el.challengeBanner.classList.add('hidden');
       this.el.challengeHudPill.classList.add('hidden');
       return;
     }
-    const modeName = challengeRun.mode === 'daily' ? 'Daily Sprint' : '15-Hole';
-    this.el.challengeBannerText.textContent = `⚔️ Challenge from ${challengeRun.nickname} (${modeName}) — Beat ${challengeRun.totalPoints.toLocaleString()} pts!`;
+    const { nickname, holeId, strokes, mode, totalPoints } = challengeRun;
+    const hole = HOLE_BY_ID.get(holeId);
+    const target = hole ? strokesText(strokes) : `${totalPoints.toLocaleString()} pts`;
+    this.el.challengeBannerText.textContent = hole
+      ? `👻 ${nickname} sank ${hole.name} in ${target}. Beat that ghost!`
+      : `👻 ${nickname} scored ${target} in the ${mode === 'daily' ? 'Daily Sprint' : '15-Hole'}. Beat that ghost!`;
     this.el.challengeBanner.classList.remove('hidden');
 
-    this.el.challengeHudPill.textContent = `⚔️ vs ${challengeRun.nickname} (${challengeRun.totalPoints.toLocaleString()} pts)`;
+    this.el.challengeHudPill.textContent = `👻 vs ${nickname} (${target})`;
     this.el.challengeHudPill.classList.remove('hidden');
+  }
+
+  setChallengePillVisible(visible) {
+    this.el.challengeHudPill.classList.toggle('hidden', !visible);
   }
 
   showTitle() {
@@ -312,7 +356,7 @@ export class GameUI {
     }, 2200);
   }
 
-  showHoleComplete(hole, strokes, isLastHole) {
+  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes }) {
     const { label, cls } = scoreCallout(strokes, hole.par);
     const pts = calculateHolePoints(strokes, hole.par);
     this.el.completeBadge.textContent = label;
@@ -322,10 +366,26 @@ export class GameUI {
     this.el.completePar.textContent = String(hole.par);
     this.el.completeDiff.textContent = `+${pts}`;
     this.el.btnNextLabel.textContent = isLastHole ? 'View Scorecard' : 'Next Hole';
+
+    const verdict = rivalStrokes ? ghostVerdict(rival, strokes, rivalStrokes) : null;
+    this.el.completeVerdict.textContent = verdict?.text || '';
+    this.el.completeVerdict.className = `complete-verdict ${verdict?.cls || 'hidden'}`;
+    this.el.holeSharePrompt.textContent =
+      verdict?.cls === 'won' ? `Send it back to ${rival}` : 'Dare a friend to beat your ghost';
+    this.el.btnHoleWhatsApp.href = whatsAppLink(shareText);
     this.el.completeOverlay.classList.remove('hidden');
   }
 
-  showScorecard(holes, scores, meta = null) {
+  // null while the round is still saving
+  setRoundShare(shareText) {
+    const ready = Boolean(shareText);
+    this.el.btnRoundShare.disabled = !ready;
+    this.el.btnRoundWhatsApp.classList.toggle('disabled', !ready);
+    if (ready) this.el.btnRoundWhatsApp.href = whatsAppLink(shareText);
+    else this.el.btnRoundWhatsApp.removeAttribute('href');
+  }
+
+  showScorecard(holes, scores, mode) {
     this.el.completeOverlay.classList.add('hidden');
     let totalPar = 0;
     let totalStrokes = 0;
@@ -334,11 +394,10 @@ export class GameUI {
     this.el.scorecardBody.innerHTML = '';
 
     this.el.scorecardTitle.textContent =
-      meta?.mode === 'daily' ? 'Daily Sprint Scorecard' : 'Official Scorecard';
+      mode === 'daily' ? 'Daily Sprint Scorecard' : 'Official Scorecard';
 
     holes.forEach((h, i) => {
       const hasScore = typeof scores[i] === 'number';
-      const isFailed = meta && meta.endedEarly && i === meta.failedHoleIdx;
 
       const tr = document.createElement('tr');
       if (hasScore) {
@@ -354,14 +413,6 @@ export class GameUI {
           <td>${h.par}</td>
           <td><strong>${st}</strong></td>
           <td><span class="diff-pill ${pointsClass(st, h.par)}">+${pts}</span></td>
-        `;
-      } else if (isFailed) {
-        tr.innerHTML = `
-          <td><strong>#${h.id}</strong></td>
-          <td>${escapeHtml(h.name)}</td>
-          <td>${h.par}</td>
-          <td><strong>DNF</strong></td>
-          <td><span class="diff-pill over">0</span></td>
         `;
       } else {
         tr.innerHTML = `
@@ -383,11 +434,7 @@ export class GameUI {
         : 'over';
 
     const rankText = courseRank(totalPoints, playedCount);
-    if (meta && meta.endedEarly) {
-      this.el.scorecardRank.textContent = `Game Over (${meta.reason}) • ${totalPoints.toLocaleString()} pts`;
-    } else {
-      this.el.scorecardRank.textContent = `${rankText} • ${totalPoints.toLocaleString()} pts`;
-    }
+    this.el.scorecardRank.textContent = `${rankText} • ${totalPoints.toLocaleString()} pts`;
     this.el.scorecardGlobalRank.textContent = 'Saving to leaderboard…';
     this.el.scorecardGlobalRank.classList.remove('hidden');
 

@@ -3,12 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>CokeGolf — Alpine 3D Mini Golf</title>
+  <title>Beat My Putt | 3D mini golf against your friends' ghosts</title>
+  <meta name="description" content="Race a friend's ghost ball across 15 alpine mini golf holes. Free in your browser, on phone or computer." />
+
+  <!-- Link preview in WhatsApp, iMessage, Slack and the rest. vite.config.js fills in %SITE_URL% -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Beat My Putt" />
+  <meta property="og:title" content="Beat My Putt: can you beat my ghost?" />
+  <meta property="og:description" content="Race a friend's ghost ball across 15 alpine mini golf holes. Free in your browser, nothing to install." />
+  <meta property="og:url" content="%SITE_URL%/" />
+  <meta property="og:image" content="%SITE_URL%/link-preview.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A golf ball racing a golden ghost ball towards the flag on a snowy alpine course" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#f2600c" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Satisfy&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
@@ -19,7 +34,7 @@
     <div class="hud-left">
       <button id="btn-brand-home" class="brand-pill" type="button" title="Change Mode / Home (H)" aria-label="Change Mode / Home">
         <span class="brand-dot"></span>
-        <span class="brand-name">COKEGOLF</span>
+        <span class="brand-name">BEAT MY PUTT</span>
       </button>
       <div class="hole-pill">
         <div class="hole-meta">
@@ -142,8 +157,8 @@
         </div>
       </div>
 
-      <h1 class="title-logo">Coke<span>Golf</span></h1>
-      <p class="title-sub">Race live World Record &amp; Personal Best ghost balls across sunlit alpine peaks, bridges, ice, and windmills.</p>
+      <h1 class="title-logo">Beat My <span>Putt</span></h1>
+      <p class="title-sub">Race your friends' ghost balls across sunlit alpine peaks, bridges, ice, and windmills.</p>
 
       <div id="challenge-banner" class="challenge-banner hidden">
         <span id="challenge-banner-text"></span>
@@ -161,9 +176,9 @@
         <button id="btn-mode-championship" class="mode-card active" type="button">
           <div class="mode-card-top">
             <span class="mode-name">15-Hole Championship</span>
-            <span class="mode-tag">SURVIVAL</span>
+            <span class="mode-tag">FULL ROUND</span>
           </div>
-          <p class="mode-desc">Classic → Hard → Extreme gauntlet. One splash ends the run.</p>
+          <p class="mode-desc">Classic → Hard → Extreme gauntlet. A splash costs you one stroke.</p>
         </button>
 
         <button id="btn-mode-daily" class="mode-card" type="button">
@@ -215,6 +230,29 @@
           <span id="complete-diff" class="c-val">+200</span>
         </div>
       </div>
+      <p id="complete-verdict" class="complete-verdict hidden"></p>
+      <div class="hole-share">
+        <p id="hole-share-prompt" class="hole-share-prompt">Dare a friend to beat your ghost</p>
+        <div class="hole-share-row">
+          <a id="btn-hole-whatsapp" class="whatsapp-btn" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/>
+            </svg>
+            <span>WhatsApp</span>
+          </a>
+          <button id="btn-hole-share" class="secondary-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/>
+              <circle cx="6" cy="12" r="3"/>
+              <circle cx="18" cy="19" r="3"/>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+            </svg>
+            <span class="hint-touch">Share</span>
+            <span class="hint-mouse">Copy link</span>
+          </button>
+        </div>
+      </div>
       <button id="btn-next-hole" class="primary-btn">
         <span id="btn-next-label">Next Hole</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
@@ -229,7 +267,7 @@
   <div id="scorecard-overlay" class="overlay scorecard-overlay hidden">
     <div class="scorecard-card">
       <div class="scorecard-header">
-        <div class="scorecard-brand">COKEGOLF ALPINE CLUB</div>
+        <div class="scorecard-brand">BEAT MY PUTT ALPINE CLUB</div>
         <h2 id="scorecard-title" class="scorecard-title">Official Scorecard</h2>
         <div id="scorecard-rank" class="scorecard-rank">Mountain Pro</div>
         <div id="scorecard-global-rank" class="scorecard-global-rank hidden"></div>
@@ -259,6 +297,12 @@
       </div>
 
       <div class="scorecard-actions">
+        <a id="btn-round-whatsapp" class="whatsapp-btn" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/>
+            </svg>
+            <span>WhatsApp</span>
+        </a>
         <button id="btn-share-challenge" class="secondary-btn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18" cy="5" r="3"/>
@@ -267,7 +311,8 @@
             <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
             <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
           </svg>
-          <span>Share Challenge</span>
+          <span class="hint-touch">Share</span>
+          <span class="hint-mouse">Copy link</span>
         </button>
         <button id="btn-download-card" class="secondary-btn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -275,7 +320,7 @@
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
-          <span>Save PNG</span>
+          <span>Save picture</span>
         </button>
       </div>
 
@@ -302,7 +347,7 @@
     <div class="leaderboard-card">
       <div class="lb-top-row">
         <div>
-          <div class="scorecard-brand">COKEGOLF WORLD STANDINGS</div>
+          <div class="scorecard-brand">BEAT MY PUTT WORLD STANDINGS</div>
           <h2 class="lb-title">Leaderboard</h2>
         </div>
         <button id="btn-close-leaderboard" class="icon-btn" aria-label="Close Leaderboard">

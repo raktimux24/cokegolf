@@ -9,7 +9,7 @@ export class ParticleSystem {
   }
 
   burstConfetti(origin) {
-    const colors = [0xe62635, 0xffffff, 0xffd166, 0x2ec27e, 0x38bdf8];
+    const colors = [0xf2600c, 0xffffff, 0xffd166, 0x2ec27e, 0x38bdf8];
     for (let i = 0; i < 42; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: colors[i % colors.length],
