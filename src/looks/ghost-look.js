@@ -2,7 +2,6 @@ import { parseLook } from '../shared/looks.js';
 import { createBall, disposeBall, rollBall, setBallOpacity } from './skins.js';
 import { createTrail } from './trails.js';
 
-const GHOST_SCALE = 0.98; // Just inside the player's own ball while both wait on the tee
 const TRAIL_ALPHA = 0.55;
 
 // Dresses a ghost in its owner's look: a see-through version of their ball, their trail, and their
@@ -24,7 +23,7 @@ export class GhostLook {
     // The usual glowing ball for a player who only picked a trail or a celebration
     if (look.skin !== 'classic') {
       this.ball = createBall(look.skin, { opacity: 0.6 });
-      this.ball.scale.setScalar(GHOST_SCALE);
+      this.ball.visible = false; // Until it leaves the tee, where the player's own ball sits in the same spot
       this.actor.group.add(this.ball);
       this.actor.sphere.visible = false;
     }
@@ -51,6 +50,7 @@ export class GhostLook {
     const dz = this.last ? pos.z - this.last.z : 0;
     this.last = pos;
     if (this.ball) {
+      if (dx || dz) this.ball.visible = true;
       rollBall(this.ball, dx, dz);
       if (this.opacity !== mat.opacity) {
         this.opacity = mat.opacity;

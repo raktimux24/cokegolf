@@ -21,8 +21,10 @@ class ParticleTrail {
       const { last } = this;
       const dist = distance(pos, last);
       const count = Math.floor(dist / this.spacing);
+      // From the back of the ball, so the trail doesn't cover the ball itself
+      const back = dist > 0 ? (BALL_RADIUS * 0.8) / dist : 0;
       for (let i = 1; i <= count; i++) {
-        const t = (i * this.spacing) / dist;
+        const t = (i * this.spacing) / dist - back;
         this.drop(this.cloud, last.x + (pos.x - last.x) * t, last.y + (pos.y - last.y) * t, last.z + (pos.z - last.z) * t);
       }
       if (count > 0) this.last = { ...pos };
@@ -166,7 +168,7 @@ export function createTrail(scene, id, alpha = 1) {
           x: x + spread(0.1), y: y - 0.02 + spread(0.08), z: z + spread(0.1),
           vx: spread(0.25), vy: 0.35 + Math.random() * 0.55, vz: spread(0.25),
           life: 0.35 + Math.random() * 0.35,
-          size: 0.2 + Math.random() * 0.1,
+          size: 0.16 + Math.random() * 0.08,
           colors: FLAME,
           alpha: alpha * 0.85, endSize: 0.25,
         }),
