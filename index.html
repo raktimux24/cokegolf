@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>CokeGolf — Alpine 3D Mini Golf</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -113,7 +113,14 @@
         <div id="power-fill" class="power-fill"></div>
       </div>
     </div>
-    <div id="controls-hint" class="controls-hint">
+    <div class="controls-hint hint-touch">
+      <span><strong>Drag back</strong> to shoot</span>
+      <span class="hint-sep">•</span>
+      <span><strong>Two fingers</strong> to turn</span>
+      <span class="hint-sep">•</span>
+      <span><strong>Pinch</strong> to zoom</span>
+    </div>
+    <div id="controls-hint" class="controls-hint hint-mouse">
       <span><strong>Drag back</strong> from ball to aim &amp; shoot</span>
       <span class="hint-sep">•</span>
       <span><strong>Right-drag</strong> or <strong>A/D</strong> to orbit</span>

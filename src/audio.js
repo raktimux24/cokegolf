@@ -46,6 +46,7 @@ class SoundEngine {
 
     this.bgmAudio = new Audio(track.src);
     this.bgmAudio.loop = true;
+    this.bgmAudio.muted = this.muted; // iPhones ignore volume changes from a page, but not this
     this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
     this.bgmAudio.play().catch(() => {
       // Ignore autoplay promise rejection if user gesture hasn't unlocked audio yet
@@ -56,9 +57,19 @@ class SoundEngine {
   toggleMute() {
     this.muted = !this.muted;
     if (this.bgmAudio) {
+      this.bgmAudio.muted = this.muted;
       this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
     }
     return this.muted;
+  }
+
+  setBackgrounded(hidden) {
+    if (!this.bgmAudio) return;
+    if (hidden) {
+      this.bgmAudio.pause();
+    } else {
+      this.bgmAudio.play().catch(() => {});
+    }
   }
 
   // Crisp putter strike scaled by shot power (0..1)

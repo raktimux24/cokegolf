@@ -415,6 +415,10 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith('/api/')) {
+      // Branch previews have no database, so test rounds never reach the live leaderboard
+      if (!env.DB) {
+        return jsonResponse({ error: 'Leaderboard is off in previews' }, 503);
+      }
       try {
         if (request.method === 'GET' && url.pathname === '/api/daily') {
           return await handleGetDaily(env);

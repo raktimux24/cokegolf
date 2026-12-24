@@ -20,18 +20,37 @@ import {
 import { buildChallengeShareText, copyShareSummary, downloadScorecardPng } from './share.js';
 import { getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
 
+// Phones and tablets: the finger is the main pointer. Touch laptops keep the computer setup,
+// but their touches still go through the touch controls below.
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
+document.documentElement.classList.toggle('touch', isTouchDevice);
+
 // ---------------- Renderer & Scene Setup ----------------
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xcde8fb, 0.0068);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 320);
+const BASE_FOV = 52;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 320);
+
+// A phone held upright sees only a thin slice of the course at the normal field of view, so widen it
+function applyViewport() {
+  const aspect = window.innerWidth / window.innerHeight;
+  camera.aspect = aspect;
+  camera.fov = BASE_FOV;
+  if (isTouchDevice && aspect < 1) {
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(20)) / aspect;
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(halfWidth)), BASE_FOV, 70);
+  }
+  camera.updateProjectionMatrix();
+}
+applyViewport();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
@@ -43,8 +62,9 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.85);
 sunLight.position.set(16, 26, 14);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.width = 2048;
-sunLight.shadow.mapSize.height = 2048;
+const shadowMapSize = isTouchDevice ? 1024 : 2048;
+sunLight.shadow.mapSize.width = shadowMapSize;
+sunLight.shadow.mapSize.height = shadowMapSize;
 sunLight.shadow.camera.near = 2;
 sunLight.shadow.camera.far = 70;
 const d = 14;
@@ -168,6 +188,7 @@ function clearActiveChallenge() {
 function performReturnToMenu() {
   pendingLeaveTarget = null;
   cancelAim();
+  pendingTouchAim = null;
   isOrbiting = false;
   container.classList.remove('orbiting');
   physics.vel.x = 0;
@@ -208,7 +229,18 @@ let lastPointer = { x: 0, y: 0 };
 const MAX_SHOT_SPEED = 11.6;
 const MIN_DRAG_PIXELS = 14;
 const MAX_DRAG_PIXELS = 210;
+let maxDragPixels = MAX_DRAG_PIXELS; // Shorter for touch, so full power fits on a small screen
 const MIN_AIM_POWER = 0.04;
+
+const MIN_CAM_PITCH = 0.22;
+const MAX_CAM_PITCH = 1.18;
+const MIN_CAM_DIST = 4.2;
+const MAX_CAM_DIST = 15.5;
+
+// Touch state: one finger aims, two fingers move the camera
+const touches = new Map(); // pointerId -> { x, y }
+let pendingTouchAim = null; // { id, x, y } until the finger has moved far enough to be a pull
+let touchGesture = null; // { x, y, dist, angle } of the last two-finger position
 
 function findNextUnplayedHole(fromIdx) {
   for (let i = fromIdx + 1; i < holes.length; i++) {
@@ -608,9 +640,129 @@ function updateAimVisual() {
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
+function canStartAim() {
+  const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
+  return (!physics.moving || ballSpeed < 0.32) && !physics.sunk;
+}
+
+function beginAim(x, y, maxDrag) {
+  physics.vel.x = 0;
+  physics.vel.z = 0;
+  physics.moving = false;
+  isAiming = true;
+  aimPower = 0;
+  maxDragPixels = maxDrag;
+  dragStart.x = x;
+  dragStart.y = y;
+  container.classList.add('aiming');
+  updateAimVisual();
+}
+
+function beginOrbit(x, y) {
+  isOrbiting = true;
+  lastPointer.x = x;
+  lastPointer.y = y;
+  container.classList.add('orbiting');
+}
+
+function endOrbit() {
+  isOrbiting = false;
+  container.classList.remove('orbiting');
+}
+
+function orbitCamera(dx, dy) {
+  camYaw -= dx * 0.0075;
+  camPitch = Math.max(MIN_CAM_PITCH, Math.min(MAX_CAM_PITCH, camPitch + dy * 0.006));
+}
+
+// ---------------- Touch Controls ----------------
+function readTwoFingers() {
+  const [a, b] = [...touches.values()];
+  return {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+    dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
+  };
+}
+
+function onTouchDown(e) {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (touches.size === 1) {
+    if (canStartAim()) {
+      pendingTouchAim = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else {
+      beginOrbit(e.clientX, e.clientY);
+    }
+    return;
+  }
+
+  // A second finger always means the camera, and drops any shot being aimed
+  pendingTouchAim = null;
+  if (isAiming) cancelAim();
+  endOrbit();
+  touchGesture = touches.size === 2 ? readTwoFingers() : null;
+}
+
+function onTouchMove(e) {
+  const touch = touches.get(e.pointerId);
+  if (!touch) return;
+  touch.x = e.clientX;
+  touch.y = e.clientY;
+
+  if (touchGesture && touches.size === 2) {
+    const next = readTwoFingers();
+    orbitCamera(next.x - touchGesture.x, next.y - touchGesture.y);
+    const twist = next.angle - touchGesture.angle;
+    camYaw += Math.atan2(Math.sin(twist), Math.cos(twist));
+    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist * (touchGesture.dist / next.dist)));
+    touchGesture = next;
+    return;
+  }
+
+  if (pendingTouchAim?.id === e.pointerId) {
+    const { x, y } = pendingTouchAim;
+    if (Math.hypot(e.clientX - x, e.clientY - y) < MIN_DRAG_PIXELS) return;
+    pendingTouchAim = null;
+    if (gameState !== 'playing' || !canStartAim()) return;
+    const shortSide = Math.min(window.innerWidth, window.innerHeight);
+    beginAim(x, y, Math.max(130, Math.min(MAX_DRAG_PIXELS, shortSide * 0.42)));
+  }
+
+  if (isAiming) {
+    updateDragAimFromScreen(e.clientX, e.clientY);
+  } else if (isOrbiting) {
+    orbitCamera(e.clientX - lastPointer.x, e.clientY - lastPointer.y);
+    lastPointer.x = e.clientX;
+    lastPointer.y = e.clientY;
+  }
+}
+
+// After a two-finger move, the finger left on the glass does nothing until it lifts too,
+// so letting go of the camera can never fire a shot
+function onTouchEnd(e, cancelled) {
+  if (!touches.delete(e.pointerId)) return;
+  touchGesture = null;
+  pendingTouchAim = null;
+  endOrbit();
+  if (isAiming) {
+    if (cancelled) cancelAim();
+    else releaseShot();
+  }
+}
+
+// Older iPhones can still try to zoom the page on a pinch
+renderer.domElement.addEventListener('gesturestart', (e) => e.preventDefault());
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (gameState !== 'playing') return;
   sound.init();
+
+  if (e.pointerType === 'touch') {
+    onTouchDown(e);
+    return;
+  }
 
   // Right-click while aiming cancels the shot immediately; otherwise orbits camera
   if (e.button === 2 || e.shiftKey) {
@@ -618,32 +770,16 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
       cancelAim();
       return;
     }
-    isOrbiting = true;
-    lastPointer.x = e.clientX;
-    lastPointer.y = e.clientY;
-    container.classList.add('orbiting');
+    beginOrbit(e.clientX, e.clientY);
     return;
   }
 
   // Left-click anywhere on canvas when ball is at rest (or creeping slowly) starts smooth slingshot drag
-  const ballSpeed = Math.hypot(physics.vel.x, physics.vel.z);
-  const canAim = (!physics.moving || ballSpeed < 0.32) && !physics.sunk;
-  if (e.button === 0 && canAim) {
-    physics.vel.x = 0;
-    physics.vel.z = 0;
-    physics.moving = false;
-    isAiming = true;
-    aimPower = 0;
-    dragStart.x = e.clientX;
-    dragStart.y = e.clientY;
-    container.classList.add('aiming');
-    updateAimVisual();
+  if (e.button === 0 && canStartAim()) {
+    beginAim(e.clientX, e.clientY, MAX_DRAG_PIXELS);
   } else if (e.button === 0) {
     // Allow orbiting while ball is rolling fast
-    isOrbiting = true;
-    lastPointer.x = e.clientX;
-    lastPointer.y = e.clientY;
-    container.classList.add('orbiting');
+    beginOrbit(e.clientX, e.clientY);
   }
 });
 
@@ -672,7 +808,7 @@ function updateDragAimFromScreen(clientX, clientY) {
   if (len > 1e-5) {
     aimDir.x = dirX / len;
     aimDir.z = dirZ / len;
-    aimPower = Math.min(1, (pixelDist - MIN_DRAG_PIXELS) / (MAX_DRAG_PIXELS - MIN_DRAG_PIXELS));
+    aimPower = Math.min(1, (pixelDist - MIN_DRAG_PIXELS) / (maxDragPixels - MIN_DRAG_PIXELS));
   } else {
     aimPower = 0;
   }
@@ -680,6 +816,10 @@ function updateDragAimFromScreen(clientX, clientY) {
 }
 
 window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') {
+    onTouchMove(e);
+    return;
+  }
   if (isAiming) {
     updateDragAimFromScreen(e.clientX, e.clientY);
   } else if (isOrbiting) {
@@ -687,54 +827,66 @@ window.addEventListener('pointermove', (e) => {
     const dy = e.clientY - lastPointer.y;
     lastPointer.x = e.clientX;
     lastPointer.y = e.clientY;
-    camYaw -= dx * 0.0075;
-    camPitch = Math.max(0.22, Math.min(1.18, camPitch + dy * 0.006));
+    orbitCamera(dx, dy);
   }
 });
+
+function releaseShot() {
+  const shotPower = aimPower;
+  const shotDirX = aimDir.x;
+  const shotDirZ = aimDir.z;
+  cancelAim();
+
+  if (shotPower >= MIN_AIM_POWER && !physics.moving && !physics.sunk && gameState === 'playing') {
+    // Gentle ease-in curve on low power for surgical short putts, full punch at 100%!
+    const curvedPower = Math.pow(shotPower, 1.15);
+    const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
+    ghostRecorder.begin(physics.pos);
+    ghostPlayer.startPlayback();
+    physics.shoot(shotDirX, shotDirZ, speed);
+    ghostRecorder.sample(physics.pos, true);
+    strokes += 1;
+    sound.playPutt(shotPower);
+    ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
+  }
+}
 
 window.addEventListener('pointerup', (e) => {
-  if (isAiming && e.button === 0) {
-    const shotPower = aimPower;
-    const shotDirX = aimDir.x;
-    const shotDirZ = aimDir.z;
-    cancelAim();
-
-    if (shotPower >= MIN_AIM_POWER && !physics.moving && !physics.sunk && gameState === 'playing') {
-      // Gentle ease-in curve on low power for surgical short putts, full punch at 100%!
-      const curvedPower = Math.pow(shotPower, 1.15);
-      const speed = 0.9 + curvedPower * (MAX_SHOT_SPEED - 0.9);
-      ghostRecorder.begin(physics.pos);
-      ghostPlayer.startPlayback();
-      physics.shoot(shotDirX, shotDirZ, speed);
-      ghostRecorder.sample(physics.pos, true);
-      strokes += 1;
-      sound.playPutt(shotPower);
-      ui.updateHUD(currentHoleIdx, holes.length, holes[currentHoleIdx], strokes, scores, holes);
-    }
+  if (e.pointerType === 'touch') {
+    onTouchEnd(e, false);
+    return;
   }
-  if (isOrbiting) {
-    isOrbiting = false;
-    container.classList.remove('orbiting');
-  }
+  if (isAiming && e.button === 0) releaseShot();
+  if (isOrbiting) endOrbit();
 });
 
-window.addEventListener('pointercancel', () => {
+window.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') {
+    onTouchEnd(e, true);
+    return;
+  }
   cancelAim();
-  isOrbiting = false;
-  container.classList.remove('orbiting');
+  endOrbit();
 });
 
 window.addEventListener('blur', () => {
+  touches.clear();
+  touchGesture = null;
+  pendingTouchAim = null;
   cancelAim();
-  isOrbiting = false;
-  container.classList.remove('orbiting');
+  endOrbit();
 });
+
+// Phones keep a page's music going behind a locked screen or another app
+if (isTouchDevice) {
+  document.addEventListener('visibilitychange', () => sound.setBackgrounded(document.hidden));
+}
 
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
     if (gameState !== 'playing') return;
-    camDist = Math.max(4.2, Math.min(15.5, camDist + e.deltaY * 0.006));
+    camDist = Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, camDist + e.deltaY * 0.006));
   },
   { passive: true }
 );
@@ -783,11 +935,27 @@ window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+function handleResize() {
+  applyViewport();
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+}
+window.addEventListener('resize', handleResize);
+// Some phones report the old size at the moment they rotate
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 300));
+
+// On phones that still can't keep up, step the resolution down until the game runs smoothly
+const slowFrames = { time: 0, count: 0 };
+function easeResolutionIfSlow(frameTime) {
+  if (!isTouchDevice || frameTime > 0.5) return; // Ignore the gap after a tab switch
+  slowFrames.time += frameTime;
+  slowFrames.count += 1;
+  if (slowFrames.time < 2.5) return;
+  const averageFps = slowFrames.count / slowFrames.time;
+  slowFrames.time = 0;
+  slowFrames.count = 0;
+  const ratio = renderer.getPixelRatio();
+  if (averageFps < 40 && ratio > 1) renderer.setPixelRatio(Math.max(1, ratio - 0.25));
+}
 
 // ---------------- Main Animation Loop ----------------
 const clock = new THREE.Clock();
@@ -796,7 +964,9 @@ const rollAxis = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameTime = clock.getDelta();
+  const dt = Math.min(frameTime, 0.05);
+  easeResolutionIfSlow(frameTime);
   elapsed += dt;
 
   // Update environment clouds, active hole animations (stream, windmill, flags), and particles
