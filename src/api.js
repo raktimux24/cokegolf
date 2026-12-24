@@ -231,18 +231,3 @@ export async function saveSharedGhost(payload) {
   }
   return false;
 }
-
-export async function submitRun(payload) {
-  try {
-    const res = await fetch('/api/runs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) return { ok: false, error: data?.error || 'Upload failed' };
-    return data;
-  } catch {
-    return { ok: false, error: 'Network unavailable' };
-  }
-}
