@@ -1,5 +1,6 @@
 import { WORLDS, worldOf } from './worlds.js';
 import { progress } from './progress.js';
+import { everyHoleOpen } from './test-version.js';
 import { MAP_PROPS } from './scenery/map-props.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -93,7 +94,7 @@ export class HoleMap {
     const count = this.holes.length;
     this.height = TOP + BOTTOM + (count - 1) * STEP + (WORLDS.length - 1) * WORLD_GAP;
     this.stops = this.holes.map((hole, i) => {
-      const world = WORLDS.indexOf(worldOf(hole.id));
+      const world = WORLDS.indexOf(worldOf(i + 1));
       return {
         hole,
         world,
@@ -107,13 +108,13 @@ export class HoleMap {
   // One drawing beside each hole, on the side of the map the path leaves free
   placeProps() {
     const reach = Math.min(this.width / 2 - 48, 330);
-    return this.stops.flatMap(({ hole, world, x, y }) => {
+    return this.stops.flatMap(({ world, x, y }, i) => {
       const { from, place } = WORLDS[world];
       const drawings = MAP_PROPS[place];
       if (!drawings) return [];
       const spot = { x: this.width / 2 + (x < this.width / 2 ? reach : -reach), y: y + 34 };
       return this.isClear(spot.x, spot.y - 20)
-        ? [{ ...spot, markup: drawings[(hole.id - from) % drawings.length] }]
+        ? [{ ...spot, markup: drawings[(i + 1 - from) % drawings.length] }]
         : [];
     });
   }
@@ -267,6 +268,10 @@ export class HoleMap {
     let out = `<rect x="0" y="${y}" width="${width}" height="${200}" fill="${color}"/>`;
     for (const { x, rise, wide } of peaks) {
       const top = y - rise;
+      if (palette.rock) {
+        out += this.mesaMarkup(x, y, wide, rise, color, palette, tall);
+        continue;
+      }
       const lean = x + wide * (0.05 + rand() * 0.16);
       out +=
         `<path d="M${x - wide},${y + 1}L${x},${top}L${x + wide},${y + 1}Z" fill="${color}"/>` +
@@ -279,6 +284,31 @@ export class HoleMap {
       }
     }
     return out;
+  }
+
+  // A flat-topped rock with its lit side to the left. The big ones show their layers
+  mesaMarkup(x, y, wide, rise, color, palette, tall) {
+    const top = y - rise;
+    const half = wide * (tall ? 0.36 : 0.52);
+    const at = (side, down) => `${x + side * (half + (wide * 0.8 - half) * (down / rise) ** 2)},${top + down}`;
+    const band = (from, to, fill) =>
+      `<path d="M${at(-1, rise * from)}L${at(1, rise * from)}L${at(1, rise * to)}L${at(-1, rise * to)}Z" fill="${fill}"/>`;
+    const outline = [0, 0.4, 0.75, 1].map((down) => at(1, rise * down));
+    const back = [1, 0.75, 0.4, 0].map((down) => at(-1, rise * down));
+    let out = `<path d="M${[...outline, ...back].join('L')}Z" fill="${color}"/>`;
+    if (tall) {
+      out += band(0, 0.16, palette.rock[2]) + band(0.16, 0.4, palette.rock[0]) + band(0.4, 0.52, palette.rock[1]);
+    }
+    return out + `<path d="M${at(-1, 0)}L${x - half * 0.1},${top}L${x + half * 0.2},${y + 1}L${at(-1, rise)}Z" fill="url(#map-lit-${palette.id})"/>`;
+  }
+
+  // Middle of the foot at (0, 0), about 30 high
+  cactusMarkup([dark, light]) {
+    const limb = (d, width, color) =>
+      `<path d="${d}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+    return (
+      limb('M0,1V-26', 8, dark) + limb('M0,-9H11V-19', 5, dark) + limb('M0,-14H-10V-22', 5, dark) + limb('M-1.5,0V-26', 3, light)
+    );
   }
 
   treesMarkup(y, palette, rand) {
@@ -296,6 +326,11 @@ export class HoleMap {
         const hitsProp = this.props.some((p) => Math.abs(x - p.x) < 62 && Math.abs(base - p.y) < 62);
         if (hitsProp || !this.isClear(x, base - 14)) continue;
         out += `<g transform="translate(${x},${base}) scale(${size})">`;
+        if (palette.cactus) {
+          if (n < 2) out += this.cactusMarkup(palette.cactus);
+          out += '</g>';
+          continue;
+        }
         out += `<rect x="-1.8" y="-4" width="3.6" height="7" fill="${palette.pine[0]}"/>`;
         [[13, -3, 17], [10.5, -13, 15], [7.5, -22, 14]].forEach(([half, foot, tall], tier) => {
           out += `<path d="M${-half},${foot}L0,${foot - tall}L${half},${foot}Z" fill="${palette.pine[tier]}"/>`;
@@ -366,7 +401,7 @@ export class HoleMap {
   // Brings the signs, stops and panel up to date. A hole the ball is still rolling to stays shut
   refresh() {
     const total = this.holes.length;
-    this.el.progress.textContent = `${progress.finishedCount} of ${total} holes`;
+    this.el.progress.textContent = everyHoleOpen ? 'Test: all holes open' : `${progress.finishedCount} of ${total} holes`;
     this.el.stars.textContent = `${progress.starCount} / ${total * 3}`;
 
     for (const { hole } of this.stops) {

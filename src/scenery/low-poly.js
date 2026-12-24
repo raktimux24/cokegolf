@@ -57,6 +57,27 @@ export function mergeColored(geometries) {
   return merged;
 }
 
+// Places for props all around the valley, leaving the course and the view down it free
+export function ringSpots({ seed, count, from, to, sink = 0, scale = [0.85, 1.9], avoid = () => false }) {
+  const rand = mulberry32(seed);
+  const spots = [];
+  while (spots.length < count) {
+    const angle = rand() * Math.PI * 2;
+    const dist = from + rand() * (to - from);
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+    if ((Math.abs(x) < 7 && Math.abs(z) < 20) || avoid(x, z)) continue;
+    spots.push({
+      x,
+      y: groundHeight(x, z) - sink,
+      z,
+      scale: scale[0] + rand() * (scale[1] - scale[0]),
+      turn: rand() * Math.PI * 2,
+    });
+  }
+  return spots;
+}
+
 const paintedMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86 });
 
 export function paintedMesh(geometry, { castShadow = false } = {}) {

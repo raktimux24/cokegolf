@@ -1,5 +1,6 @@
 // The stretches of the hole map. `place` names the scenery (see scenery/index.js) and `look` the light
-// of the 3D course while a hole is played from the map; `map` colors the drawn map
+// of the 3D course while a hole is played from the map; `map` colors the drawn map. `from` and `to` are
+// spots on the map
 export const WORLDS = [
   {
     id: 'meadow',
@@ -26,27 +27,27 @@ export const WORLDS = [
     },
   },
   {
-    id: 'sunset',
-    name: 'Sunset Ridge',
-    place: 'meadow',
+    id: 'canyon',
+    name: 'Red Rock Canyon',
+    place: 'canyon',
     from: 6,
     to: 11,
     map: {
-      id: 'sunset',
-      far: '#ffc07a',
+      id: 'canyon',
+      far: '#f6c184',
       near: '#c4553f',
       lit: '#ffe3a8',
-      snow: '#fff0d2',
-      pine: ['#5b2f4c', '#74395a', '#8d4664'],
+      rock: ['#d9713f', '#b94e30', '#e9955f'],
+      cactus: ['#2f7a4d', '#3f8f5a'],
       sign: '#8a2f3f',
     },
     look: {
-      sky: [0x5a4aa6, 0xff8d6a, 0xffd593],
-      disc: { color: 0xfff0b8, at: [44, 26, -100] },
-      fog: 0xffc6a0,
-      hemi: [0xffd9bd, 0x7c8f5a, 0.8],
-      sun: [0xffb878, 1.95],
-      rim: [0xc79bff, 0.6],
+      sky: [0x2b86d9, 0x86cdf2, 0xffe9c9],
+      disc: { color: 0xfff3bd, at: [44, 52, -98] },
+      fog: 0xf7dcb8,
+      hemi: [0xe4f1ff, 0xd98f5a, 0.9],
+      sun: [0xffedcf, 2.0],
+      rim: [0xffc69a, 0.45],
     },
   },
   {
@@ -76,6 +77,7 @@ export const WORLDS = [
   },
 ];
 
-export function worldOf(holeId) {
-  return WORLDS.find((w) => holeId >= w.from && holeId <= w.to) || WORLDS[0];
+// spot is the place on the map, counted from 1, whichever hole a player finds there
+export function worldOf(spot) {
+  return WORLDS.find((w) => spot >= w.from && spot <= w.to) || WORLDS[0];
 }

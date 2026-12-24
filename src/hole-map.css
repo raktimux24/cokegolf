@@ -242,6 +242,10 @@
   color: #fff;
   box-shadow: 0 5px 0 rgba(17, 32, 54, 0.28);
   pointer-events: none;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .map-sign strong {

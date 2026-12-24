@@ -1,5 +1,6 @@
 import { HOLE_DEFS, starsFor } from './shared/course-data.js';
 import { getLocalPbGhost } from './api.js';
+import { everyHoleOpen } from './test-version.js';
 
 const KEY_BESTS = 'beatmyputt_hole_bests_v1';
 
@@ -41,7 +42,7 @@ class HoleProgress {
 
   // A hole further along can be open too, if it was finished in a round or through a friend's link
   isOpen(holeId) {
-    return Boolean(this.bests[holeId]) || holeId === this.nextId;
+    return everyHoleOpen || Boolean(this.bests[holeId]) || holeId === this.nextId;
   }
 
   get finishedCount() {
@@ -57,13 +58,17 @@ class HoleProgress {
     const before = this.nextId;
     if (!this.bests[holeId] || strokes < this.bests[holeId]) {
       this.bests[holeId] = strokes;
-      try {
-        localStorage.setItem(KEY_BESTS, JSON.stringify(this.bests));
-      } catch {
-        // ignore: the map still works until the page is closed
-      }
+      if (!everyHoleOpen) this.save();
     }
     return this.nextId === before ? null : this.nextId;
+  }
+
+  save() {
+    try {
+      localStorage.setItem(KEY_BESTS, JSON.stringify(this.bests));
+    } catch {
+      // ignore: the map still works until the page is closed
+    }
   }
 }
 
