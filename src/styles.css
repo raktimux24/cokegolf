@@ -602,6 +602,38 @@ select {
   text-align: left;
 }
 
+.tryout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.tryout strong {
+  grid-column: 1 / -1;
+  font-size: 15px;
+}
+
+.tryout button {
+  display: grid;
+  gap: 1px;
+  padding: 9px 12px;
+  border: 2px solid #f2600c;
+  border-radius: 12px;
+  background: #fff6ee;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tryout small {
+  font-weight: 500;
+  opacity: 0.75;
+}
+
 .mode-card {
   background: rgba(29, 107, 82, 0.05);
   border: 2px solid rgba(26, 36, 51, 0.1);

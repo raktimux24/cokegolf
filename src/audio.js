@@ -140,6 +140,25 @@ class SoundEngine {
   }
 
   // Water hazard splash
+  // A hollow slide, down into a tunnel or up out of it
+  playTunnel(goingIn) {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(goingIn ? 520 : 170, now);
+    osc.frequency.exponentialRampToValueAtTime(goingIn ? 150 : 560, now + 0.2);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
   playSplash() {
     if (this.muted) return;
     this.init();

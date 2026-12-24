@@ -328,6 +328,11 @@ export function dressForWinter(hole) {
       added.push(icyBanks(part.userData));
     } else if (kind === 'turf') {
       part.userData.paint(TURF_LIGHT, TURF_DARK);
+    } else if (kind === 'rail') {
+      part.material = winterMats.get(part.material) || part.material;
+      const snow = new THREE.Mesh(part.userData.topGeometry(), snowMat);
+      snow.receiveShadow = true;
+      added.push(snow);
     } else if (kind === 'teeMat') {
       part.material.color.set(0x2f7d6b);
     } else if (kind === 'roofSnow') {

@@ -3,6 +3,12 @@ import { BALL_RADIUS, CUP_RADIUS } from './holes.js';
 const GRAVITY = 9.8;
 const STOP_SPEED = 0.065;
 const SUBSTEPS = 8;
+const TUNNEL_SEC = 0.6; // Time underground between the two ends of a tunnel
+const TUNNEL_DEPTH = 0.62;
+const EDGE_DROP = 0.015; // Ground falling away faster than this per substep leaves the ball in the air
+const LEDGE_CATCH = 0.2; // Land this far below a ledge and the ball still makes it up
+const STONE_DRAG = 0.5;
+const STONE_WEIGHT = 1.7; // In balls
 
 // Closest point on 2D segment AB to point P
 function closestPointOnSegment(px, pz, x1, z1, x2, z2) {
@@ -13,6 +19,29 @@ function closestPointOnSegment(px, pz, x1, z1, x2, z2) {
   let t = ((px - x1) * dx + (pz - z1) * dz) / lenSq;
   t = Math.max(0, Math.min(1, t));
   return { x: x1 + t * dx, z: z1 + t * dz };
+}
+
+// Knocks two round things apart. share is how much of the push goes to b
+function collide(a, b, reach, share, restitution) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const d = Math.hypot(dx, dz);
+  if (d >= reach || d < 1e-6) return 0;
+  const nx = dx / d;
+  const nz = dz / d;
+  const overlap = reach - d;
+  a.x -= nx * overlap * (1 - share);
+  a.z -= nz * overlap * (1 - share);
+  b.x += nx * overlap * share;
+  b.z += nz * overlap * share;
+  const closing = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+  if (closing <= 0) return 0;
+  const kick = (1 + restitution) * closing;
+  a.vx -= nx * kick * (1 - share);
+  a.vz -= nz * kick * (1 - share);
+  b.vx += nx * kick * share;
+  b.vz += nz * kick * share;
+  return closing;
 }
 
 export class GolfPhysics {
@@ -26,6 +55,8 @@ export class GolfPhysics {
     this.bladeCooldown = 0;
     this.stallTimer = 0;
     this.stalled = false;
+    this.flying = false;
+    this.tunnel = null;
   }
 
   placeAt(hole, x, z) {
@@ -44,6 +75,8 @@ export class GolfPhysics {
     this.bladeCooldown = 0;
     this.stallTimer = 0;
     this.stalled = false;
+    this.flying = false;
+    this.tunnel = null;
   }
 
   shoot(dirX, dirZ, speed) {
@@ -57,7 +90,119 @@ export class GolfPhysics {
     this.stalled = false;
   }
 
-  // Advance physics and return events: { bounced, bounceSpeed, bounceMat, sunk, water, oob }
+  // Rolls the ball along a tunnel. It comes out at the other end at the speed that end gives it
+  travelTunnel(hole, dt) {
+    const { from, to, t } = this.tunnel;
+    const now = Math.min(1, t + dt / TUNNEL_SEC);
+    this.tunnel.t = now;
+    this.pos.x = from.x + (to.x - from.x) * now;
+    this.pos.z = from.z + (to.z - from.z) * now;
+    const depth = Math.min(1, now * 6, (1 - now) * 6) * TUNNEL_DEPTH;
+    const ground = hole.surfaceAt(from.x, from.z).height * (1 - now) + hole.surfaceAt(to.x, to.z).height * now;
+    this.pos.y = ground + BALL_RADIUS - depth;
+    if (now < 1) return;
+    this.vel.x = to.dir.x * to.speed;
+    this.vel.z = to.dir.z * to.speed;
+    this.vel.y = 0;
+    this.tunnel = null;
+  }
+
+  // Follows the ground, or leaves it where the ground falls away. Only holes with ledges need this
+  followGround(surf, subDt, events) {
+    const ground = surf.height + BALL_RADIUS;
+    if (!this.flying) {
+      const freeFall = this.pos.y + this.vel.y * subDt;
+      if (ground < freeFall - EDGE_DROP) {
+        this.flying = true;
+        this.pos.y = freeFall;
+      } else {
+        // No steeper than a ramp could be, so a small step up doesn't shoot the ball into the sky
+        const steepest = Math.hypot(this.vel.x, this.vel.z) * 0.8;
+        this.vel.y = Math.max(-steepest, Math.min(steepest, (ground - this.pos.y) / subDt));
+        this.pos.y = ground;
+      }
+      return;
+    }
+    this.vel.y -= GRAVITY * subDt;
+    this.pos.y += this.vel.y * subDt;
+    if (this.pos.y > ground || surf.type === 'water' || surf.type === 'oob') return;
+    if (ground - this.pos.y > LEDGE_CATCH) {
+      // Too low: the ball hits the face of the ledge and drops
+      this.pos.x -= this.vel.x * subDt;
+      this.pos.z -= this.vel.z * subDt;
+      this.vel.x *= -0.25;
+      this.vel.z *= -0.25;
+      return;
+    }
+    const impact = -this.vel.y;
+    this.pos.y = ground;
+    this.vel.y = impact > 1.8 ? impact * 0.3 : 0;
+    this.flying = this.vel.y > 0;
+    if (impact > 0.8) {
+      events.landed = true;
+      events.bounceSpeed = Math.max(events.bounceSpeed, impact);
+    }
+  }
+
+  // Loose stones slide when the ball knocks them, and off each other and the rails
+  slideStones(hole, subDt) {
+    const { stones, cup } = hole;
+    for (const st of stones) {
+      // One that would come to rest over the cup slips off it
+      const cx = st.x - cup.x;
+      const cz = st.z - cup.z;
+      const cupDist = Math.hypot(cx, cz);
+      if (cupDist < st.r + CUP_RADIUS + BALL_RADIUS) {
+        const push = (1.6 * subDt) / (cupDist || 1);
+        st.vx += (cupDist ? cx : 1) * push;
+        st.vz += cz * push;
+      }
+      const speed = Math.hypot(st.vx, st.vz);
+      if (speed < 1e-3) continue;
+      const slowed = Math.max(0, speed - (STONE_DRAG + speed * 0.35) * subDt) / speed;
+      st.vx *= slowed;
+      st.vz *= slowed;
+      st.x += st.vx * subDt;
+      st.z += st.vz * subDt;
+      for (const w of hole.walls) {
+        const cp = closestPointOnSegment(st.x, st.z, w.x1, w.z1, w.x2, w.z2);
+        const d = Math.hypot(st.x - cp.x, st.z - cp.z);
+        if (d >= st.r || d < 1e-6) continue;
+        const nx = (st.x - cp.x) / d;
+        const nz = (st.z - cp.z) / d;
+        st.x = cp.x + nx * st.r;
+        st.z = cp.z + nz * st.r;
+        const vn = st.vx * nx + st.vz * nz;
+        if (vn < 0) {
+          st.vx -= 1.5 * vn * nx;
+          st.vz -= 1.5 * vn * nz;
+        }
+      }
+      for (const other of stones) {
+        if (other !== st) collide(st, other, st.r + other.r, 0.5, 0.8);
+      }
+    }
+  }
+
+  // Bounces the ball off the stones and sets them sliding, or the other way round
+  meetStones(hole, events) {
+    const ball = { x: this.pos.x, z: this.pos.z, vx: this.vel.x, vz: this.vel.z };
+    for (const st of hole.stones) {
+      const impact = collide(ball, st, BALL_RADIUS + st.r, 1 / (1 + STONE_WEIGHT), 0.7);
+      if (impact > 0.15) this.moving = true;
+      if (impact > 0.3 && impact > events.bounceSpeed) {
+        events.bounced = true;
+        events.bounceSpeed = impact;
+        events.bounceMat = 'stone';
+      }
+    }
+    this.pos.x = ball.x;
+    this.pos.z = ball.z;
+    this.vel.x = ball.vx;
+    this.vel.z = ball.vz;
+  }
+
+  // Advance physics and return events: { bounced, bounceSpeed, bounceMat, sunk, water, oob, landed, tunnel }
   step(hole, dt) {
     const events = {
       bounced: false,
@@ -66,7 +211,15 @@ export class GolfPhysics {
       sunk: false,
       water: false,
       oob: false,
+      landed: false,
+      tunnel: false,
     };
+
+    const subDt = Math.min(dt, 0.04) / SUBSTEPS;
+    if (hole.stones) {
+      for (let s = 0; s < SUBSTEPS; s++) this.slideStones(hole, subDt);
+      if (!this.sunk && !this.tunnel) this.meetStones(hole, events);
+    }
 
     if (this.sunk) {
       this.sinkTimer += dt;
@@ -79,32 +232,41 @@ export class GolfPhysics {
       return events;
     }
 
+    if (this.tunnel) {
+      this.travelTunnel(hole, dt);
+      events.tunnel = !this.tunnel;
+      return events;
+    }
+
     if (this.bladeCooldown > 0) this.bladeCooldown -= dt;
 
     const startX = this.pos.x;
     const startZ = this.pos.z;
-    const subDt = Math.min(dt, 0.04) / SUBSTEPS;
 
     for (let s = 0; s < SUBSTEPS; s++) {
       const surf = hole.surfaceAt(this.pos.x, this.pos.z);
 
-      // Check water hazard or OOB
-      if (surf.type === 'water') {
+      // Check water hazard or OOB. A ball in the air is only lost once it comes down
+      const overhead = this.flying && this.pos.y - BALL_RADIUS > surf.height;
+      if (surf.type === 'water' && !overhead) {
         events.water = true;
         this.moving = false;
+        this.flying = false;
         return events;
       }
-      if (surf.type === 'oob') {
+      if (surf.type === 'oob' && !overhead) {
         events.oob = true;
         this.moving = false;
+        this.flying = false;
         return events;
       }
 
       // Slope gravity acceleration: project (0, -g, 0) onto surface tangent plane
       // a = g_vec - (g_vec . n) * n  => ax = g * ny * nx, az = g * ny * nz
       const n = surf.normal;
-      const ax = GRAVITY * n.y * n.x;
-      const az = GRAVITY * n.y * n.z;
+      const grip = this.flying ? 0 : GRAVITY;
+      const ax = grip * n.y * n.x;
+      const az = grip * n.y * n.z;
       const slopeMag = Math.hypot(ax, az);
 
       if (!this.moving && !this.stalled && slopeMag > 0.35) {
@@ -121,7 +283,7 @@ export class GolfPhysics {
 
       // Rolling friction (viscous + Coulomb drag for realistic stop)
       const speed = Math.hypot(this.vel.x, this.vel.z);
-      if (speed > 1e-5) {
+      if (speed > 1e-5 && !this.flying) {
         const drag = (surf.friction * 0.95 + speed * 0.22) * subDt;
         const newSpeed = Math.max(0, speed - drag);
         const ratio = newSpeed / speed;
@@ -204,6 +366,8 @@ export class GolfPhysics {
           }
         }
       }
+
+      if (hole.stones) this.meetStones(hole, events);
 
       // Moving AABB obstacles (e.g. Sawmill sliding gates)
       if (hole.movingBoxes && hole.movingBoxes.length > 0) {
@@ -292,7 +456,18 @@ export class GolfPhysics {
 
       // Update Y from new surface
       const newSurf = hole.surfaceAt(this.pos.x, this.pos.z);
-      this.pos.y = newSurf.height + BALL_RADIUS;
+      if (hole.ledges) this.followGround(newSurf, subDt, events);
+      else this.pos.y = newSurf.height + BALL_RADIUS;
+
+      const mouth = hole.tunnels?.find((t) => Math.hypot(t.x - this.pos.x, t.z - this.pos.z) < t.r);
+      if (mouth && !this.flying) {
+        this.tunnel = { from: { x: this.pos.x, z: this.pos.z }, to: mouth.exit, t: 0 };
+        this.vel.x = 0;
+        this.vel.z = 0;
+        events.tunnel = true;
+        return events;
+      }
+      if (this.flying) continue; // Nothing on the ground can catch or stop it
 
       // Cup capture & rim physics
       const cdx = hole.cup.x - this.pos.x;
@@ -334,7 +509,7 @@ export class GolfPhysics {
     }
 
     // Stall watchdog: if ball barely moved for 0.35s (e.g. wedged against a bumper/pillar on a slope), snap cleanly to rest so it is ALWAYS draggable!
-    if (this.moving) {
+    if (this.moving && !this.flying) {
       const frameDisp = Math.hypot(this.pos.x - startX, this.pos.z - startZ);
       if (frameDisp < 0.0025) {
         this.stallTimer += dt;

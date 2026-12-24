@@ -1,0 +1,92 @@
+// Flat shapes for the ground of a hole, as loops of { x, z } points. Angles are in degrees: 0 points to
+// +x and 90 to +z, which is towards the player at the tee
+
+const RAD = Math.PI / 180;
+
+export function arc(cx, cz, r, from, to, steps = Math.max(2, Math.ceil(Math.abs(to - from) / 12))) {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (from + ((to - from) * i) / steps) * RAD;
+    return { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r };
+  });
+}
+
+// Joins stretches of edge into one loop, without the points where two of them meet twice
+export function loopOf(...parts) {
+  const points = parts.flat();
+  return points.filter((p, i) => {
+    const q = points[(i + 1) % points.length];
+    return Math.hypot(p.x - q.x, p.z - q.z) > 1e-3;
+  });
+}
+
+export function circle(cx, cz, r, steps = 30) {
+  return arc(cx, cz, r, 0, 360 - 360 / steps, steps - 1);
+}
+
+export function roundedRect(minX, maxX, minZ, maxZ, r) {
+  return [
+    ...arc(minX + r, minZ + r, r, 180, 270, 5),
+    ...arc(maxX - r, minZ + r, r, 270, 360, 5),
+    ...arc(maxX - r, maxZ - r, r, 0, 90, 5),
+    ...arc(minX + r, maxZ - r, r, 90, 180, 5),
+  ];
+}
+
+// The two edges of a lane that follows a line of points. halfWidth gets how far along the lane it is, 0 to 1
+export function laneEdges(line, halfWidth) {
+  const left = [];
+  const right = [];
+  line.forEach((p, i) => {
+    const a = line[Math.max(0, i - 1)];
+    const b = line[Math.min(line.length - 1, i + 1)];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const w = halfWidth(i / (line.length - 1));
+    const nx = ((b.z - a.z) / len) * w;
+    const nz = (-(b.x - a.x) / len) * w;
+    left.push({ x: p.x + nx, z: p.z + nz });
+    right.push({ x: p.x - nx, z: p.z - nz });
+  });
+  return { left, right };
+}
+
+function signedArea(loop) {
+  return loop.reduce((sum, p, i) => {
+    const q = loop[(i + 1) % loop.length];
+    return sum + (p.x * q.z - q.x * p.z) / 2;
+  }, 0);
+}
+
+// The same loop pushed outwards by d, or inwards when d is negative
+export function offsetLoop(loop, d) {
+  const side = signedArea(loop) > 0 ? 1 : -1;
+  const normal = (a, b) => {
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: (side * (b.z - a.z)) / len, z: (-side * (b.x - a.x)) / len };
+  };
+  return loop.map((p, i) => {
+    const before = normal(loop[(i + loop.length - 1) % loop.length], p);
+    const after = normal(p, loop[(i + 1) % loop.length]);
+    const x = before.x + after.x;
+    const z = before.z + after.z;
+    const reach = (2 * d) / Math.max(0.5, x * x + z * z); // Sharp corners aren't allowed to spike
+    return { x: p.x + x * reach, z: p.z + z * reach };
+  });
+}
+
+export function isInside(loop, x, z) {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i];
+    const b = loop[j];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+export function distanceToEdge(a, b, x, z) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz;
+  const t = lenSq ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}

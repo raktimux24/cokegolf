@@ -24,6 +24,11 @@ function scoreCallout(strokes, par) {
   return { label: `+${diff} OVER PAR`, cls: 'over-par' };
 }
 
+// Daily holes have no number of their own
+function holeLabel(hole) {
+  return hole.number ? `${hole.number}. ${hole.name}` : hole.name;
+}
+
 function strokesText(n) {
   return `${n} stroke${n === 1 ? '' : 's'}`;
 }
@@ -238,10 +243,13 @@ export class GameUI {
   }
 
   updateStartLabel() {
-    this.el.btnStartLabel.textContent = this.selectedMode === 'map'
-      ? 'Open the Map'
-      : this.holeChallenge
+    const onMap = this.selectedMode === 'map';
+    // A friend's map hole is raced from the map, any other hole in a round
+    const racing = this.holeChallenge && (this.holeChallenge.mode === 'map') === onMap;
+    this.el.btnStartLabel.textContent = racing
       ? 'Race the Ghost'
+      : onMap
+      ? 'Open the Map'
       : this.selectedMode === 'daily'
       ? 'Start Daily Sprint'
       : 'Tee Off';
@@ -255,14 +263,14 @@ export class GameUI {
   }
 
   refreshMapCard() {
-    const total = HOLE_BY_ID.size;
+    const total = progress.path.length;
     const next = HOLE_BY_ID.get(progress.nextId);
     this.el.mapModeStars.textContent = `${progress.starCount} / ${total * 3}`;
     this.el.mapModeDesc.textContent = !next
       ? 'You finished every hole. Go back for the stars you missed.'
-      : next.id === 1
+      : next.number === 1
       ? 'Finish a hole to open the next one. Win up to 3 stars on each.'
-      : `Next up: hole ${next.id}, ${next.name}.`;
+      : `Next up: hole ${next.number}, ${next.name}.`;
   }
 
   setStreak(count) {
@@ -274,7 +282,7 @@ export class GameUI {
     const names = (dailyInfo.holeIds || [])
       .map((id) => {
         const h = allHoles.find((x) => x.id === id);
-        return h ? `#${h.id} ${h.name}` : `#${id}`;
+        return h ? (h.number ? `#${h.number} ${h.name}` : h.name) : `#${id}`;
       })
       .join(' • ');
     this.el.dailyHolesPreview.textContent = names || '3 seeded alpine holes';
@@ -385,7 +393,7 @@ export class GameUI {
     holes.forEach((h, i) => {
       const opt = document.createElement('option');
       opt.value = String(i);
-      opt.textContent = `${h.id}. ${h.name}`;
+      opt.textContent = holeLabel(h);
       this.el.holeSelect.appendChild(opt);
     });
   }
@@ -398,12 +406,12 @@ export class GameUI {
       const done = typeof completedScores[i] === 'number';
       opt.disabled = done;
       if (done) {
-        const label = `${h.id}. ${h.name}`;
+        const label = holeLabel(h);
         opt.textContent = `✓ ${Array.from(label).map((ch) => `${ch}\u0336`).join('')}`;
         opt.style.textDecoration = 'line-through';
         opt.style.color = '#8a97a6';
       } else {
-        opt.textContent = `${h.id}. ${h.name}`;
+        opt.textContent = holeLabel(h);
         opt.style.textDecoration = '';
         opt.style.color = '';
       }
@@ -421,8 +429,10 @@ export class GameUI {
     this.el.total.textContent = totalPoints.toLocaleString();
   }
 
-  // On the map each hole stands alone, so the score to look at is the player's best on it
-  showBestInHud(hole, best) {
+  // On the map each hole stands alone, so the score to look at is the player's best on it. A friend's
+  // hole that isn't on this player's map comes without a holeCount
+  showBestInHud(hole, best, holeCount) {
+    this.el.holeNum.textContent = holeCount ? `HOLE ${hole.number} / ${holeCount}` : 'BONUS HOLE';
     this.el.holeName.textContent = hole.name;
     this.el.total.textContent = best ? String(best) : '–';
   }
@@ -455,7 +465,7 @@ export class GameUI {
   }
 
   // onMap has the label of the button that leads back to the hole map, when playing from there
-  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes, onMap }) {
+  showHoleComplete(hole, strokes, isLastHole, { shareText, rival, rivalStrokes, onMap, isBonus }) {
     this.hideCheer();
     const stars = starsFor(strokes, hole.par);
     this.el.completeStars.innerHTML = starRow(stars);
@@ -466,7 +476,8 @@ export class GameUI {
     const pts = calculateHolePoints(strokes, hole.par);
     this.el.completeBadge.textContent = label;
     this.el.completeBadge.className = `complete-badge ${cls}`.trim();
-    this.el.completeTitle.textContent = `Hole ${hole.id} — ${hole.name}`;
+    this.el.completeTitle.textContent =
+      hole.number && !isBonus ? `Hole ${hole.number}: ${hole.name}` : hole.name;
     this.el.completeStrokes.textContent = String(strokes);
     this.el.completePar.textContent = String(hole.par);
     this.el.completeDiff.textContent = `+${pts}`;

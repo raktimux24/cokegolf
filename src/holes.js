@@ -855,5 +855,5 @@ export function createCourseHoles() {
     createHole13(),
     createHole14(),
     createHole15(),
-  ];
+  ].map((hole) => ({ ...hole, number: hole.id }));
 }
