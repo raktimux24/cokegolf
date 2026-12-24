@@ -179,13 +179,16 @@
   }
   .looks-panel {
     width: 100%;
-    max-height: 60%;
+    max-height: 62%;
     border-radius: 24px 24px 0 0;
     border-bottom: none;
   }
-  .looks-scroll { padding: 18px 16px 6px; }
-  .looks-title { font-size: 24px; }
-  .looks-heading { margin: 13px 0 7px; }
+  .looks-scroll { padding: 16px 16px 4px; }
+  .looks-title { font-size: 22px; }
+  .looks-sub { font-size: 12.5px; }
+  .looks-heading { font-size: 15px; margin: 9px 0 5px; }
+  .look-option { gap: 3px; padding: 6px 4px; }
+  .look-option svg { width: 32px; height: 32px; }
   .looks-footer { padding: 10px 16px calc(14px + var(--safe-bottom)); }
 }
 

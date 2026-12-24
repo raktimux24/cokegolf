@@ -41,7 +41,7 @@ export const ICONS = {
   beach: svg(
     ball(
       '#fff',
-      `${clipBall('beach', '<path fill="#ff4d5e" d="M20 7Q8 8 3 22l0-20h17z"/><path fill="#ffc93c" d="M20 7Q34 10 37 24V2H20z"/><path fill="#2b8cff" d="M20 7Q14 24 16 38h12Q27 22 20 7z"/><circle cx="20" cy="7" r="3" fill="#fff"/>')}${outline}`
+      `${clipBall('beach', '<path fill="#ff4d5e" d="M17 9Q9 13 6 30L0 34V0h14z"/><path fill="#ffc93c" d="M17 9Q30 8 38 18V0H14z"/><path fill="#2b8cff" d="M17 9Q28 18 27 40H12Q18 24 17 9z"/><circle cx="17" cy="9" r="3" fill="#fff" stroke="#1a2433" stroke-opacity=".18"/>')}${outline}`
     )
   ),
   none: svg('<circle cx="20" cy="20" r="9" fill="none" stroke="#5a687c" stroke-width="2.6"/><path d="M13.5 26.500l13-13" stroke="#5a687c" stroke-width="2.6"/>'),
