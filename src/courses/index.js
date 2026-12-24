@@ -40,6 +40,25 @@ import {
   createSnowflake,
   createThinIce,
 } from './snowfields.js';
+import {
+  createCheckmate,
+  createFanClub,
+  createGuitarSolo,
+  createHomeRun,
+  createLuckyDrop,
+  createSkeletonKey,
+  createStrike,
+  createSunnySideUp,
+  createSweetheart,
+  createToyTrain,
+} from './playroom.js';
+import {
+  createAroundTheClock,
+  createHalfPipe,
+  createMoonLanding,
+  createPirateShip,
+  createSharkBay,
+} from './showtime.js';
 
 // The holes that are only on the hole map, two for each spot. MAP_HOLE_DEFS in shared/course-data.js lists
 // where each can stand
@@ -75,5 +94,26 @@ export function createMapHoles() {
     createThinIce(),
     createIceCastle(),
     createSkiJump(),
+  ];
+}
+
+// The holes that are only in the Daily
+export function createDailyHoles() {
+  return [
+    createHomeRun(),
+    createSweetheart(),
+    createStrike(),
+    createGuitarSolo(),
+    createSunnySideUp(),
+    createSkeletonKey(),
+    createCheckmate(),
+    createToyTrain(),
+    createLuckyDrop(),
+    createFanClub(),
+    createSharkBay(),
+    createPirateShip(),
+    createMoonLanding(),
+    createHalfPipe(),
+    createAroundTheClock(),
   ];
 }

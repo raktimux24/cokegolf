@@ -187,7 +187,7 @@ export function createRabbitBurrows() {
     ],
     heightAt: (x, z) => (z > hedgeZ ? dip(x, z) : lawnY),
     circles: beds,
-    tunnels: mouths.map((m, i) => ({ ...m, r: 0.27, exit: exits[i] })),
+    tunnels: mouths.map((m, i) => ({ ...m, r: 0.4, exit: exits[i] })), // The rim counts, so no ball stops half in
     decorate(group) {
       const burrow = (x, y, z, color) => {
         const mouth = add(group, new THREE.CylinderGeometry(0.3, 0.3, 0.02, 16), holeMat, x, y + 0.012, z);

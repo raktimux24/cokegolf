@@ -57,6 +57,25 @@ export const MAP_HOLE_DEFS = [
   { id: 215, name: 'Ski Jump', par: 4, spot: 15 },
 ];
 
+// Holes that are only in the Daily, which plays one of each tier a day
+export const DAILY_HOLE_DEFS = [
+  { id: 301, name: 'Home Run', par: 3, tier: 'classic' },
+  { id: 302, name: 'Sweetheart', par: 3, tier: 'classic' },
+  { id: 303, name: 'Strike!', par: 3, tier: 'classic' },
+  { id: 304, name: 'Guitar Solo', par: 3, tier: 'classic' },
+  { id: 305, name: 'Sunny Side Up', par: 3, tier: 'classic' },
+  { id: 306, name: 'Skeleton Key', par: 5, tier: 'hard' },
+  { id: 307, name: 'Checkmate', par: 4, tier: 'hard' },
+  { id: 308, name: 'Toy Train', par: 3, tier: 'hard' },
+  { id: 309, name: 'Lucky Drop', par: 4, tier: 'hard' },
+  { id: 310, name: 'Fan Club', par: 4, tier: 'hard' },
+  { id: 311, name: 'Shark Bay', par: 4, tier: 'extreme' },
+  { id: 312, name: 'Pirate Ship', par: 4, tier: 'extreme' },
+  { id: 313, name: 'Moon Landing', par: 4, tier: 'extreme' },
+  { id: 314, name: 'Half Pipe', par: 4, tier: 'extreme' },
+  { id: 315, name: 'Around the Clock', par: 4, tier: 'extreme' },
+];
+
 export const MAP_SPOTS = 15;
 
 // The holes that can stand at a spot. A spot that has none of its own yet borrows the championship's
@@ -65,10 +84,12 @@ export function holeIdsForSpot(spot) {
   return own.length > 0 ? own : [spot];
 }
 
-// Every hole in the game. `number` is what the player sees: the place in the championship or on the map
+// Every hole in the game. `number` is what the player sees: the place in the championship or on the map.
+// Daily holes have none
 export const HOLE_BY_ID = new Map([
   ...HOLE_DEFS.map((h) => [h.id, { ...h, number: h.id }]),
   ...MAP_HOLE_DEFS.map((h) => [h.id, { ...h, number: h.spot }]),
+  ...DAILY_HOLE_DEFS.map((h) => [h.id, h]),
 ]);
 
 const CHAMPIONSHIP_IDS = new Set(HOLE_DEFS.map((h) => h.id));
@@ -103,7 +124,10 @@ export function getUtcDateString(date = new Date()) {
 
 // The Daily's holes, from the day each pool takes over. A new pool has to start on a day that's still to
 // come: changing today's pick would swap the holes in the middle of the day
-const DAILY_POOLS = [{ from: '', holes: HOLE_DEFS }];
+const DAILY_POOLS = [
+  { from: '', holes: HOLE_DEFS },
+  { from: '2026-12-26', holes: DAILY_HOLE_DEFS },
+];
 
 // Deterministic hash from YYYY-MM-DD UTC string -> picks 1 Classic, 1 Hard, 1 Extreme hole
 function fnv1aHash(str) {

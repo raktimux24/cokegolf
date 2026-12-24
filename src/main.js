@@ -30,7 +30,7 @@ import {
   downloadScorecardPng,
   shareText,
 } from './share.js';
-import { createMapHoles } from './courses/index.js';
+import { createDailyHoles, createMapHoles } from './courses/index.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
@@ -138,7 +138,7 @@ const ghostRecorder = new GhostRecorder();
 const celebrations = new Celebrations(scene, particles);
 const ghostPlayer = new GhostPlayer(scene, celebrations);
 const championshipHoles = createCourseHoles();
-const allHoles = [...championshipHoles, ...createMapHoles()];
+const allHoles = [...championshipHoles, ...createMapHoles(), ...createDailyHoles()];
 let holes = [...championshipHoles];
 
 // The ball itself comes from the look the player picked
