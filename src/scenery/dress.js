@@ -91,5 +91,5 @@ export function dressHole(hole, style) {
     old.parent.add(copy);
     old.removeFromParent();
   }
-  hole.add(...added);
+  added.forEach((part) => hole.add(part));
 }
