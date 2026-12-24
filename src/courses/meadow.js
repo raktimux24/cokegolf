@@ -161,8 +161,8 @@ export function createRabbitBurrows() {
   // Only the left one comes out past the flower beds
   const exits = [
     { x: -1.9, z: -3.6, dir: aim(-1.9, -3.6, -2.3, -4.6), speed: 1.3 },
-    { x: -1.9, z: 0.0, dir: aim(-1.9, 0, -2.0, -2), speed: 1.5 },
-    { x: 1.4, z: 0.0, dir: aim(1.4, 0, 0.6, 0.1), speed: 1.2 },
+    { x: -2.1, z: -0.9, dir: aim(-2.1, -0.9, -2.2, -3), speed: 1.3 },
+    { x: 1.7, z: -0.9, dir: aim(1.7, -0.9, 0.6, -0.6), speed: 1.2 },
   ];
   // The lawn sinks a little around each burrow, so a near miss still drops in
   const dip = (x, z) =>
