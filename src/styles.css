@@ -1399,6 +1399,7 @@ select {
     grid-template-columns: 1fr 1fr;
   }
   .touch .scorecard-actions { margin-bottom: 10px; }
+  .touch .scorecard-actions .whatsapp-btn { grid-column: 1 / -1; }
   .touch .scorecard-footer .primary-btn {
     grid-column: 1 / -1;
     grid-row: 1;
@@ -1452,6 +1453,12 @@ select {
   .touch .complete-title { font-size: 19px; margin-bottom: 10px; }
   .touch .complete-stats { margin-bottom: 14px; }
   .touch .complete-stat { padding: 8px; }
+  .touch .complete-verdict { font-size: 15px; margin: -6px 0 8px; }
+  .touch .hole-share { padding: 9px 12px 11px; margin-bottom: 10px; }
+  .touch .hole-share-prompt { font-size: 13px; margin-bottom: 7px; }
+  .touch .hole-share-row .whatsapp-btn,
+  .touch .hole-share-row .secondary-btn { padding: 9px 8px; }
+  .touch .complete-card .primary-btn { padding: 10px 26px; }
   .touch .scorecard-card { padding: 16px 20px; }
   .touch .scorecard-header { margin-bottom: 10px; }
   .touch .scorecard-title { font-size: 24px; }

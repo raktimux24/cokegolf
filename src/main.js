@@ -365,7 +365,7 @@ function loseBall(hole, inWater) {
   ballGroup.visible = false;
   strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
   ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
-  ui.showToast(inWater ? 'Splash! One-stroke penalty' : 'Off the course! One-stroke penalty');
+  ui.showToast(inWater ? 'Splash! +1 stroke' : 'Off the course! +1 stroke');
   ghostRecorder.sample(physics.pos, true);
 
   splashTimer = setTimeout(() => {
