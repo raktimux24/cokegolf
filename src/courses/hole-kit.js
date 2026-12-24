@@ -246,7 +246,7 @@ export function makeHole({
   stones,
   decorate,
 }) {
-  const { name, par, number } = HOLE_BY_ID.get(id);
+  const { name, par, number, map } = HOLE_BY_ID.get(id);
   const height = heightAt || (() => 0);
   const grounds = areas.map((area) => ({ area, edges: area.built ? [] : edgesOf(area) }));
   const rails = grounds.flatMap(({ edges }) =>
@@ -274,6 +274,7 @@ export function makeHole({
     name,
     par,
     number,
+    map,
     tee,
     cup,
     walls,
@@ -283,6 +284,7 @@ export function makeHole({
     stones: slide,
     windmill: null,
     ledges: true,
+    terraced,
     cameraPreset: camera,
     surfaceAt(x, z) {
       // A ball pressed against a rail can be a hair outside the shape

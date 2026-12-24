@@ -1,7 +1,9 @@
-import { WORLDS, worldOf } from './worlds.js';
+import { worldOf } from './worlds.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
+import { RIDGES, SUMMITS, TREES } from './scenery/map-land.js';
 import { MAP_PROPS } from './scenery/map-props.js';
+import { MAP_ANIMALS } from './scenery/map-animals.js';
 import { recordText } from './records.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -39,17 +41,20 @@ export function starRow(count) {
 
 // The full-screen map: a path up the mountain with one stop per hole
 export class HoleMap {
-  constructor(holes, { onPlay, onClose, onOpenBoard, isMine, ballPicture }) {
-    this.holes = holes;
+  constructor({ onPlay, onClose, onOpenBoard, isMine, ballPicture }) {
     this.cb = { onPlay, onClose, onOpenBoard, isMine, ballPicture };
     this.records = null; // Hole ID -> its record, once the server has answered
-    this.selectedId = holes[0].id;
+    this.selectedId = null;
     this.ballAt = null; // The hole the ball rests on
     this.resumeId = null; // The hole left half played, if any
     this.el = {
       root: document.getElementById('map-overlay'),
       scroll: document.getElementById('map-scroll'),
       scene: document.getElementById('map-scene'),
+      name: document.getElementById('map-name'),
+      tally: document.getElementById('map-tally'),
+      done: document.getElementById('map-done'),
+      doneTitle: document.getElementById('map-done-title'),
       progress: document.getElementById('map-progress'),
       stars: document.getElementById('map-stars'),
       title: document.getElementById('map-hole-title'),
@@ -59,6 +64,8 @@ export class HoleMap {
       play: document.getElementById('btn-map-play'),
       playLabel: document.getElementById('btn-map-play-label'),
     };
+    document.getElementById('btn-map-done-more').addEventListener('click', () => this.cb.onClose());
+    document.getElementById('btn-map-done-stay').addEventListener('click', () => this.el.done.classList.add('hidden'));
     document.getElementById('btn-map-close').addEventListener('click', () => this.cb.onClose());
     this.el.play.addEventListener('click', () => {
       this.stopRoll();
@@ -72,6 +79,15 @@ export class HoleMap {
 
   get visible() {
     return !this.el.root.classList.contains('hidden');
+  }
+
+  // map is one of MAPS, and holes are the player's 15 on it
+  setMap(map, holes) {
+    if (this.map !== map) this.records = null;
+    this.map = map;
+    this.worlds = map.worlds;
+    this.holes = holes;
+    this.el.name.textContent = map.name;
   }
 
   // openedId is a hole that has just been opened: the ball rolls to it from the one before
@@ -93,6 +109,13 @@ export class HoleMap {
   hide() {
     this.stopRoll();
     this.el.root.classList.add('hidden');
+    this.el.done.classList.add('hidden');
+  }
+
+  // All 45 stars are won
+  celebrate() {
+    this.el.doneTitle.textContent = `${this.map.name} complete!`;
+    this.el.done.classList.remove('hidden');
   }
 
   // ---------------- Drawing ----------------
@@ -101,9 +124,9 @@ export class HoleMap {
     // The widest bend still leaves room for the longest name
     const swing = Math.min((this.width / 2 - 76) / 0.92, 290);
     const count = this.holes.length;
-    this.height = TOP + BOTTOM + (count - 1) * STEP + (WORLDS.length - 1) * WORLD_GAP;
+    this.height = TOP + BOTTOM + (count - 1) * STEP + (this.worlds.length - 1) * WORLD_GAP;
     this.stops = this.holes.map((hole, i) => {
-      const world = WORLDS.indexOf(worldOf(i + 1));
+      const world = this.worlds.indexOf(worldOf(hole));
       return {
         hole,
         world,
@@ -118,8 +141,8 @@ export class HoleMap {
   placeProps() {
     const reach = Math.min(this.width / 2 - 48, 330);
     return this.stops.flatMap(({ world, x, y }, i) => {
-      const { from, place } = WORLDS[world];
-      const drawings = MAP_PROPS[place];
+      const { id, from } = this.worlds[world];
+      const drawings = MAP_PROPS[id];
       if (!drawings) return [];
       const spot = { x: this.width / 2 + (x < this.width / 2 ? reach : -reach), y: y + 34 };
       return this.isClear(spot.x, spot.y - 20)
@@ -156,7 +179,8 @@ export class HoleMap {
     this.route = svg.querySelector('.map-route-done');
     this.measureRoute();
 
-    this.addSnowfall();
+    this.addWeather();
+    this.addAnimals();
     this.addSigns();
     this.stopEls = new Map(this.stops.map((stop) => [stop.hole.id, this.addStop(stop)]));
     this.ball = document.createElement('div');
@@ -209,7 +233,7 @@ export class HoleMap {
   }
 
   skyMarkup() {
-    const [top, mid, horizon] = WORLDS[WORLDS.length - 1].map.sky;
+    const [top, mid, horizon] = this.worlds.at(-1).map.sky;
     const sunX = this.width / 2 + Math.min(this.width * 0.3, 260);
     return (
       `<defs><linearGradient id="map-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/>` +
@@ -225,16 +249,16 @@ export class HoleMap {
     const { width, height, stops } = this;
     const summit = stops[stops.length - 1];
     // The lit side of a peak fades out downwards, so it has no hard foot
-    const defs = WORLDS.map(
+    const defs = this.worlds.map(
       ({ map }) =>
         `<linearGradient id="map-lit-${map.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${map.lit}" ` +
         `stop-opacity=".3"/><stop offset="1" stop-color="${map.lit}" stop-opacity="0"/></linearGradient>`
     );
     let out = `<defs>${defs.join('')}</defs>${this.summitMarkup(summit)}`;
 
-    for (let w = WORLDS.length - 1; w >= 0; w--) {
-      const world = WORLDS[w];
-      const isTopWorld = w === WORLDS.length - 1;
+    for (let w = this.worlds.length - 1; w >= 0; w--) {
+      const world = this.worlds[w];
+      const isTopWorld = w === this.worlds.length - 1;
       const first = stops.find((s) => s.world === w);
       const last = stops.findLast((s) => s.world === w);
       const from = isTopWorld ? summit.y + 96 : last.y - 78;
@@ -254,7 +278,8 @@ export class HoleMap {
   }
 
   summitMarkup({ x, y }) {
-    const { snow, far, near } = WORLDS[WORLDS.length - 1].map;
+    const { snow, far, near, summit } = this.worlds.at(-1).map;
+    if (summit) return SUMMITS[summit]({ x, y, width: this.width, far, near });
     const base = y + 330;
     const half = Math.max(300, this.width * 0.42);
     const top = y - 12;
@@ -279,6 +304,10 @@ export class HoleMap {
       const top = y - rise;
       if (palette.rock) {
         out += this.mesaMarkup(x, y, wide, rise, color, palette, tall);
+        continue;
+      }
+      if (RIDGES[palette.ridge]) {
+        out += RIDGES[palette.ridge]({ x, y, top, rise, wide, color, palette, tall, rand });
         continue;
       }
       const lean = x + wide * (0.05 + rand() * 0.16);
@@ -340,6 +369,11 @@ export class HoleMap {
           out += '</g>';
           continue;
         }
+        if (TREES[palette.tree]) {
+          if (n < 2) out += TREES[palette.tree](rand);
+          out += '</g>';
+          continue;
+        }
         out += `<rect x="-1.8" y="-4" width="3.6" height="7" fill="${palette.pine[0]}"/>`;
         [[13, -3, 17], [10.5, -13, 15], [7.5, -22, 14]].forEach(([half, foot, tall], tier) => {
           out += `<path d="M${-half},${foot}L0,${foot - tall}L${half},${foot}Z" fill="${palette.pine[tier]}"/>`;
@@ -363,18 +397,72 @@ export class HoleMap {
     return true;
   }
 
-  addSnowfall() {
-    const world = WORLDS.findIndex((w) => w.place === 'winter');
-    const first = this.stops.find((s) => s.world === world);
-    const snow = document.createElement('div');
-    snow.className = 'map-snow';
-    snow.style.height = `${first.y + WORLD_GAP}px`;
-    snow.innerHTML = '<i></i>';
-    this.el.scene.append(snow);
+  // Snow, stars or fireflies over the stretches that have them
+  addWeather() {
+    this.worlds.forEach(({ map }, w) => {
+      if (!map.weather) return;
+      const { top, bottom } = this.worldSpan(w);
+      const sheet = document.createElement('div');
+      sheet.className = `map-weather ${map.weather}`;
+      sheet.style.top = `${top}px`;
+      sheet.style.height = `${bottom - top}px`;
+      sheet.innerHTML = '<i></i>';
+      this.el.scene.append(sheet);
+    });
+  }
+
+  worldSpan(w) {
+    const bottom = w === 0 ? this.height : this.stops.find((s) => s.world === w).y + WORLD_GAP;
+    const top = w === this.worlds.length - 1 ? 0 : this.stops.findLast((s) => s.world === w).y - 40;
+    return { top, bottom };
+  }
+
+  // Some animals walk to and fro in the gaps between the drawings, on the side the path leaves free. Others
+  // fly over the whole map
+  addAnimals() {
+    const add = (kind, name, style) => {
+      const animal = document.createElement('div');
+      animal.className = `map-animal ${kind}`;
+      animal.innerHTML = `<svg viewBox="-40 -60 80 66" aria-hidden="true">${MAP_ANIMALS[name]}</svg>`;
+      for (const [key, value] of Object.entries(style)) animal.style.setProperty(key, value);
+      this.el.scene.append(animal);
+    };
+    this.stops.slice(0, -1).forEach((a, i) => {
+      const b = this.stops[i + 1];
+      const { walk, from } = this.worlds[a.world];
+      if (a.world !== b.world) return;
+      const onLeft = (a.x + b.x) / 2 > this.width / 2;
+      const y = (a.y + b.y) / 2 + 22;
+      // From near the edge of the map to where the path comes close
+      let near = onLeft ? 44 : this.width - 44;
+      const step = onLeft ? 6 : -6;
+      while (Math.abs(near - this.width / 2) < this.width && this.isClear(near + step * 6, y - 16)) near += step;
+      const start = onLeft ? 44 : this.width - 44;
+      const go = near - start;
+      if (Math.abs(go) < 24) return;
+      add('walk', walk[(i + 1 - from + walk.length) % walk.length], {
+        left: `${Math.min(start, near)}px`,
+        top: `${y}px`,
+        '--go': `${Math.abs(go)}px`,
+        '--time': `${(Math.abs(go) / 11 + 7).toFixed(1)}s`,
+        '--from': `${-(i * 3.7).toFixed(1)}s`,
+      });
+    });
+    this.worlds.forEach(({ fly }, w) => {
+      const { top, bottom } = this.worldSpan(w);
+      [0.3, 0.72].forEach((part, n) =>
+        add(n ? 'fly back' : 'fly', fly[n % fly.length], {
+          top: `${Math.max(120, top + (bottom - top) * part)}px`,
+          '--go': `${this.width + 100}px`,
+          '--time': `${19 + n * 6 + w * 2}s`,
+          '--from': `${-(w * 7 + n * 11)}s`,
+        })
+      );
+    });
   }
 
   addSigns() {
-    this.signs = WORLDS.map((world, w) => {
+    this.signs = this.worlds.map((world, w) => {
       const first = this.stops.find((s) => s.world === w);
       const sign = document.createElement('div');
       sign.className = 'map-sign';
@@ -394,7 +482,7 @@ export class HoleMap {
     btn.className = 'map-stop';
     btn.style.left = `${x}px`;
     btn.style.top = `${y}px`;
-    btn.style.setProperty('--sign', WORLDS[world].map.sign);
+    btn.style.setProperty('--sign', this.worlds[world].map.sign);
     btn.innerHTML =
       '<span class="map-stop-disc"><span class="map-stop-num"></span>' +
       '<svg class="map-lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7.5a5 5 0 0 1 10 0V10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor"/></svg></span>' +
@@ -420,8 +508,8 @@ export class HoleMap {
   // Brings the signs, stops and panel up to date. A hole the ball is still rolling to stays shut
   refresh() {
     const total = this.holes.length;
-    this.el.progress.textContent = everyHoleOpen ? 'Test: all holes open' : `${progress.finishedCount} of ${total} holes`;
-    this.el.stars.textContent = `${progress.starCount} / ${total * 3}`;
+    this.el.progress.textContent = everyHoleOpen ? 'Test: all holes open' : `${progress.map.finishedCount} of ${total} holes`;
+    this.el.stars.textContent = `${progress.map.starCount} / ${total * 3}`;
 
     for (const { hole } of this.stops) {
       const el = this.stopEls.get(hole.id);
@@ -441,7 +529,11 @@ export class HoleMap {
       );
     }
 
-    WORLDS.forEach((world, w) => {
+    const complete = progress.map.isComplete;
+    this.el.tally.classList.toggle('complete', complete);
+    if (complete) this.el.progress.textContent = 'Complete';
+
+    this.worlds.forEach((world, w) => {
       const first = this.holes[world.from - 1].id;
       const reached = progress.isOpen(first) && first !== this.rollingTo;
       this.signs[w].classList.toggle('locked', !reached);

@@ -3,6 +3,7 @@ import { whatsAppLink } from './share.js';
 import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
 import { starRow } from './hole-map.js';
 import { progress } from './progress.js';
+import { MAPS } from './worlds.js';
 import { recordText, secondsText } from './records.js';
 
 export { calculateHolePoints };
@@ -282,7 +283,7 @@ export class GameUI {
     this.el.btnStartLabel.textContent = racing
       ? 'Race the Ghost'
       : onMap
-      ? 'Open the Map'
+      ? 'Choose a Map'
       : this.selectedMode === 'daily'
       ? 'Start Daily Sprint'
       : 'Tee Off';
@@ -296,14 +297,12 @@ export class GameUI {
   }
 
   refreshMapCard() {
-    const total = progress.path.length;
-    const next = HOLE_BY_ID.get(progress.nextId);
-    this.el.mapModeStars.textContent = `${progress.starCount} / ${total * 3}`;
-    this.el.mapModeDesc.textContent = !next
-      ? 'You finished every hole. Go back for the stars you missed.'
-      : next.number === 1
-      ? 'Finish a hole to open the next one. Win up to 3 stars on each.'
-      : `Next up: hole ${next.number}, ${next.name}.`;
+    const done = progress.completeCount;
+    const total = [...progress.maps.values()].reduce((sum, m) => sum + m.starTotal, 0);
+    this.el.mapModeStars.textContent = `${progress.allStars} / ${total}`;
+    this.el.mapModeDesc.textContent = done
+      ? `${done} of ${MAPS.length} maps complete. Win all 45 stars on a map to complete it.`
+      : `${MAPS.length} maps, 15 holes each. Win all 45 stars on a map to complete it.`;
   }
 
   setStreak(count) {

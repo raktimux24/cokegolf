@@ -18,8 +18,8 @@ const RATE_LIMIT_MAX_SHARES = 90;
 // Marks a round still being played, or left early. The database only allows 'completed', 'water' and
 // 'oob' here, and 'oob' is free because leaving the course no longer ends a round
 const UNFINISHED = 'oob';
-const MAX_WATCHED_GHOSTS = 80; // A database query takes at most 100 values
-const MAX_RECORD_HOLES = 80;
+const MAX_WATCHED_GHOSTS = 95; // A database query takes at most 100 values
+const MAX_RECORD_HOLES = 95;
 const RATE_LIMIT_MAX_RECORDS = 1500;
 // Records on the map's holes live beside the ghosts, with this in place of a day. The index on that table
 // already has them in the right order, and every record can be raced like any other ghost

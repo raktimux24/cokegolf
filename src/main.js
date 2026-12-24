@@ -34,7 +34,8 @@ import { createDailyHoles, createMapHoles } from './courses/index.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
-import { WORLDS, worldOf } from './worlds.js';
+import { HOME_WORLD, mapById, worldOf } from './worlds.js';
+import { MapPicker } from './map-picker.js';
 import { createScenery } from './scenery/index.js';
 import {
   fetchHoleBoard,
@@ -56,6 +57,7 @@ import {
   getDailySprintHoleIds,
   getUtcDateString,
   isChampionshipHole,
+  HOLE_BY_ID,
   isMapHole,
 } from './shared/course-data.js';
 
@@ -149,7 +151,8 @@ const ghostRecorder = new GhostRecorder();
 const celebrations = new Celebrations(scene, particles);
 const ghostPlayer = new GhostPlayer(scene, celebrations);
 const championshipHoles = createCourseHoles();
-const allHoles = [...championshipHoles, ...createMapHoles(), ...createDailyHoles()];
+const allHoles = [...championshipHoles, ...createDailyHoles()]; // And the maps' own, once they're opened
+const builtMaps = new Set();
 let holes = [...championshipHoles];
 
 // The ball itself comes from the look the player picked
@@ -225,6 +228,7 @@ let splashTimer = null; // Set while the ball is lost in the water, until it's b
 let serverOnline = false; // Challenge links need the server, which previews run without
 let ghostNews = null; // The win over the player's ghost they're being told about
 let openedHoleId = null; // The hole on the map that finishing this one has opened
+let completedMap = false; // Finishing this hole has won the last star on its map
 let banked = false; // The last shot has hit a wall on its way
 let holeShare = null; // The ghost of the hole just finished, ready to share
 
@@ -263,8 +267,9 @@ function performReturnToMenu() {
   ghostPlayer.clear();
   clearActiveChallenge();
   gameState = 'title';
-  showWorld(WORLDS[0]);
+  showWorld(HOME_WORLD);
   holeMap.hide();
+  mapPicker.hide();
   ui.setMode(gameMode);
   ui.showTitle();
   catchUp();
@@ -342,6 +347,8 @@ function openMap(holeId) {
   const midHole = gameMode === 'map' && gameState === 'playing' && strokes > 0 && !physics.sunk;
   gameState = 'map';
   ui.hideForMap();
+  mapPicker.hide();
+  holeMap.setMap(mapById(progress.map.id), progress.path.map((id) => HOLE_BY_ID.get(id)));
   holeMap.show({ selectId, openedId: openedHoleId, resumeId: midHole ? holes[currentHoleIdx].id : null });
   openedHoleId = null;
   refreshMapRecords();
@@ -353,13 +360,20 @@ async function refreshMapRecords() {
   if (records) holeMap.setRecords(records);
 }
 
+function openMapPicker() {
+  gameState = 'map';
+  ui.hideForMap();
+  holeMap.hide();
+  mapPicker.show();
+}
+
 // Opens the map, or goes straight to one hole. That hole may not be on this player's own map
 function startOnMap(nickname) {
   const holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null;
   playerNickname = nickname;
   renameRecords(nickname);
   gameMode = 'map';
-  holes = [...allHoles];
+  holes = allHoles;
   roundSaver = null;
   openedHoleId = null;
   sound.startNewGameMusic();
@@ -368,11 +382,23 @@ function startOnMap(nickname) {
     return;
   }
   clearActiveChallenge();
-  openMap();
+  openMapPicker();
+}
+
+// Building every map's holes at the start would keep a phone waiting
+function buildMap(mapId) {
+  if (builtMaps.has(mapId)) return;
+  builtMaps.add(mapId);
+  allHoles.push(...createMapHoles(mapId));
 }
 
 function playFromMap(holeId) {
   const resume = holeId === holeMap.resumeId;
+  const { map } = HOLE_BY_ID.get(holeId);
+  if (map) {
+    progress.chooseMap(map); // A friend's hole can be on another map than the open one
+    buildMap(map);
+  }
   holeMap.hide();
   if (!resume) {
     scores = [];
@@ -384,12 +410,15 @@ function playFromMap(holeId) {
 
 function leaveMapHole() {
   openMap(openedHoleId ?? holes[currentHoleIdx].id);
+  if (!completedMap) return;
+  completedMap = false;
+  holeMap.celebrate();
 }
 
 function mapButtonLabel() {
   if (!openedHoleId) return 'Back to the Map';
-  const { number } = allHoles.find((h) => h.id === openedHoleId);
-  const world = worldOf(number);
+  const { map, number } = HOLE_BY_ID.get(openedHoleId);
+  const world = worldOf({ map, number });
   return world.from === number ? `Enter ${world.name}` : `Open Hole ${number}`;
 }
 
@@ -402,6 +431,7 @@ function startGameSession(mode, nickname) {
   playerNickname = nickname || ui.getValidNickname() || 'AlpineAce';
   gameMode = mode === 'daily' ? 'daily' : 'championship';
   holeMap.hide();
+  mapPicker.hide();
   holes = buildActiveHoleRoster(gameMode, activeChallenge);
   ui.populateHoleSelect(holes);
 
@@ -573,7 +603,7 @@ async function saveRecord(hole, holeStrokes, keyframes) {
 }
 
 async function openHoleBoard(holeId) {
-  const hole = allHoles.find((h) => h.id === holeId);
+  const hole = HOLE_BY_ID.get(holeId);
   ui.showHoleBoardLoading(hole);
   ui.renderHoleBoard(hole, await fetchHoleBoard(holeId));
 }
@@ -729,11 +759,19 @@ const uiActions = {
 };
 const ui = new GameUI(uiActions);
 
-const holeMap = new HoleMap(progress.path.map((id) => allHoles.find((h) => h.id === id)), {
+const mapPicker = new MapPicker({
+  onPick(mapId) {
+    progress.chooseMap(mapId);
+    openMap();
+  },
+  onClose: performReturnToMenu,
+});
+
+const holeMap = new HoleMap({
   onPlay: playFromMap,
   onOpenBoard: openHoleBoard,
   isMine: isMyRecord,
-  onClose: performReturnToMenu,
+  onClose: openMapPicker,
   ballPicture: () => lookIcon(looks.look.skin),
 });
 
@@ -832,7 +870,7 @@ function loadHole(index) {
   clearSplash();
   celebrations.clear();
   holeShare = null;
-  showWorld(gameMode === 'map' ? worldOf(hole.number) : WORLDS[0]);
+  showWorld(gameMode === 'map' ? worldOf(hole) : HOME_WORLD);
   ui.setChallengePillVisible(
     Boolean(activeChallenge) && (!activeChallenge.holeId || activeChallenge.holeId === hole.id)
   );
@@ -1438,7 +1476,9 @@ function animate() {
         z: hole.cup.z,
       });
       roundSaver?.addHole(hole.id, strokes, recordedFrames);
-      openedHoleId = progress.finish(hole.id, strokes);
+      const { openedId, completesMap } = progress.finish(hole.id, strokes);
+      openedHoleId = openedId;
+      completedMap = completesMap && gameMode === 'map';
       ui.showCheer(
         cheerFor({
           strokes,

@@ -6,6 +6,8 @@ const SUBSTEPS = 8;
 const TUNNEL_SEC = 0.6; // Time underground between the two ends of a tunnel
 const TUNNEL_DEPTH = 0.62;
 const EDGE_DROP = 0.015; // Ground falling away faster than this per substep leaves the ball in the air
+const MAX_LIFT = 4.5; // How fast a ramp can throw the ball upward
+const STEP_LIFT = 2; // A step only makes it hop
 const LEDGE_CATCH = 0.2; // Land this far below a ledge and the ball still makes it up
 const STONE_DRAG = 0.5;
 const STONE_WEIGHT = 1.7; // In balls
@@ -108,7 +110,7 @@ export class GolfPhysics {
   }
 
   // Follows the ground, or leaves it where the ground falls away. Only holes with ledges need this
-  followGround(surf, subDt, events) {
+  followGround(hole, surf, subDt, events) {
     const ground = surf.height + BALL_RADIUS;
     if (!this.flying) {
       if (ground - this.pos.y > LEDGE_CATCH) {
@@ -122,7 +124,8 @@ export class GolfPhysics {
       } else {
         // No steeper than a ramp could be, so a small step up doesn't shoot the ball into the sky
         const steepest = Math.hypot(this.vel.x, this.vel.z) * 0.8;
-        this.vel.y = Math.max(-steepest, Math.min(steepest, (ground - this.pos.y) / subDt));
+        const lift = Math.min(steepest, hole.terraced ? STEP_LIFT : MAX_LIFT);
+        this.vel.y = Math.max(-steepest, Math.min(lift, (ground - this.pos.y) / subDt));
         this.pos.y = ground;
       }
       return;
@@ -479,7 +482,7 @@ export class GolfPhysics {
 
       // Update Y from new surface
       const newSurf = hole.surfaceAt(this.pos.x, this.pos.z);
-      if (hole.ledges) this.followGround(newSurf, subDt, events);
+      if (hole.ledges) this.followGround(hole, newSurf, subDt, events);
       else this.pos.y = newSurf.height + BALL_RADIUS;
 
       const mouth = hole.tunnels?.find((t) => Math.hypot(t.x - this.pos.x, t.z - this.pos.z) < t.r);

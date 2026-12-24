@@ -271,7 +271,7 @@ export function dressForWinter(hole) {
 // ---------------- Falling Snow ----------------
 const SNOWFALL = { x: 26, y: 13, z: 26 };
 
-function flakeTexture() {
+export function flakeTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
   const ctx = canvas.getContext('2d');
