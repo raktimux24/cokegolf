@@ -307,8 +307,9 @@
   padding: 14px 24px;
 }
 
-.primary-btn:disabled {
-  cursor: default;
+.map-panel .primary-btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 /* The map button in the top bar takes the place of the hole picker */
