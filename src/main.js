@@ -33,6 +33,7 @@ import {
 import { createMapHoles } from './courses/index.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
+import { everyHoleOpen } from './test-version.js';
 import { WORLDS, worldOf } from './worlds.js';
 import { createScenery } from './scenery/index.js';
 import { cheerFor } from './cheers.js';
@@ -1374,12 +1375,14 @@ function animate() {
         })
       );
       const holePts = calculateHolePoints(strokes, hole.par);
-      saveLocalPbGhost(hole.id, {
-        strokes,
-        points: holePts,
-        durationMs: recordedFrames[recordedFrames.length - 1][0],
-        keyframes: recordedFrames,
-      });
+      if (!(everyHoleOpen && gameMode === 'map')) {
+        saveLocalPbGhost(hole.id, {
+          strokes,
+          points: holePts,
+          durationMs: recordedFrames[recordedFrames.length - 1][0],
+          keyframes: recordedFrames,
+        });
+      }
       prepareHoleShare(hole, strokes, recordedFrames);
       if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
       updateHud();

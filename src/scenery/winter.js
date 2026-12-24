@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MATS } from '../holes.js';
-import { colorFaces, groundHeight, mergeColored, mulberry32, paintedMesh, scatter } from './low-poly.js';
+import { dressHole } from './dress.js';
+import { colorFaces, groundHeight, mergeColored, mulberry32, paintedMesh, ringSpots, scatter } from './low-poly.js';
 
 // Snow bounces more light than anything else here. Above 1 it stays white under the soft winter sun
 const lit = (hex, strength) => new THREE.Color(hex).multiplyScalar(strength);
@@ -12,8 +13,6 @@ const ICE_DEEP = 0x8fcdea;
 const ROCK = 0x7c8ca3;
 const BARK = 0x6b4836;
 const SPRUCE = [0x1f5f55, 0x276d61, 0x317c6d];
-
-const OPEN_WATER = 3.7; // Banks stay this far from the middle, so water a ball can reach never looks solid
 
 // ---------------- Props ----------------
 function snowyPine() {
@@ -123,34 +122,9 @@ function snowGround() {
   return colorFaces(geo, () => (rand() > 0.5 ? SNOW : rand() > 0.4 ? SNOW_SHADE : SNOW_DRIFT));
 }
 
-function pineSpots() {
-  const rand = mulberry32(4207);
-  const spots = [];
-  while (spots.length < 70) {
-    const angle = rand() * Math.PI * 2;
-    const dist = 17.5 + rand() * 30;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
-    const nearCabin = Math.hypot(x + 9.5, z + 19) < 5.5;
-    if ((Math.abs(x) < 6.5 && Math.abs(z) < 20) || nearCabin) continue;
-    spots.push({ x, y: groundHeight(x, z) - 0.2, z, scale: 0.85 + rand() * 1.05, turn: rand() * 6 });
-  }
-  return spots;
-}
-
-function rockSpots() {
-  const rand = mulberry32(812);
-  const spots = [];
-  while (spots.length < 22) {
-    const angle = rand() * Math.PI * 2;
-    const dist = 12 + rand() * 18;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
-    if (Math.abs(x) < 7 && Math.abs(z) < 15) continue;
-    spots.push({ x, y: groundHeight(x, z) + 0.15, z, scale: 0.7 + rand() * 1.1, turn: rand() * 6 });
-  }
-  return spots;
-}
+const nearCabin = (x, z) => Math.hypot(x + 9.5, z + 19) < 5.5;
+const pineSpots = () => ringSpots({ seed: 4207, count: 70, from: 17.5, to: 47.5, sink: 0.2, avoid: nearCabin });
+const rockSpots = () => ringSpots({ seed: 812, count: 22, from: 12, to: 30, sink: -0.15, scale: [0.7, 1.8] });
 
 function snowyPeaks() {
   const rand = mulberry32(311);
@@ -201,9 +175,9 @@ export function createWinterValley(landmarks) {
   );
   group.add(
     scatter(snowman(), [
-      { x: -4.3, y: -0.35, z: -12.9, turn: 0.35, scale: 1.1 },
-      { x: 4.5, y: -0.35, z: -13.1, turn: -0.4, scale: 0.95 },
-      { x: 6.6, y: -0.35, z: 11.2, turn: -1.2 },
+      { x: -6.9, y: -0.35, z: -12.4, turn: 0.45, scale: 1.1 },
+      { x: 6.8, y: -0.35, z: -13.1, turn: -0.45, scale: 0.95 },
+      { x: 7.2, y: -0.35, z: 11.2, turn: -1.2 },
     ])
   );
 
@@ -229,8 +203,6 @@ const winterMats = new Map([
   [MATS.stone, new THREE.MeshStandardMaterial({ color: 0x93a5bd, flatShading: true, roughness: 0.88 })],
 ]);
 const snowMat = new THREE.MeshStandardMaterial({ color: SNOW, flatShading: true, roughness: 0.9 });
-const pineGeo = snowyPine();
-const rockGeo = snowyRock();
 
 // Spruce green, so a white ball and the pale blue ice both stand out from it
 const TURF_LIGHT = 0x52b394;
@@ -259,97 +231,41 @@ function railSnow(beams) {
   return mesh;
 }
 
-// Snow rolling down to a ledge of ice on both banks of a stream
-function icyBanks({ centerZ, widthZ }) {
-  const rand = mulberry32(Math.round(centerZ * 10) + 500);
-  const positions = [];
-  const colors = [];
-  const color = new THREE.Color();
-  const quad = (a, b, c, d, hex) => {
-    color.set(hex);
-    for (const p of [a, b, c, b, d, c]) {
-      positions.push(...p);
-      colors.push(color.r, color.g, color.b);
-    }
-  };
-  for (const bank of [-1, 1]) {
-    for (const [from, to] of [[-26, -OPEN_WATER], [OPEN_WATER, 26]]) {
-      const cuts = Math.round((to - from) / 1.3);
-      let last = null;
-      for (let i = 0; i <= cuts; i++) {
-        const x = from + ((to - from) * i) / cuts;
-        const atGap = Math.abs(Math.abs(x) - OPEN_WATER) < 0.01;
-        const reach = atGap ? 0.12 : 0.45 + rand() * 0.95;
-        const edge = centerZ + bank * (widthZ / 2 + 0.1);
-        const row = [
-          [x, -0.36, edge + bank * (0.9 + rand() * 0.4)],
-          [x, atGap ? -0.2 : -0.08 + rand() * 0.14, edge + bank * 0.3],
-          [x, -0.13, edge - bank * reach * 0.35],
-          [x, -0.14, edge - bank * reach],
-          [x, -0.32, edge - bank * (reach + 0.03)],
-        ];
-        if (last) {
-          for (let k = 0; k < 4; k++) {
-            const hex = k < 2 ? (rand() > 0.4 ? SNOW : SNOW_SHADE) : k === 2 ? ICE : ICE_DEEP;
-            if (bank > 0) quad(last[k], row[k], last[k + 1], row[k + 1], hex);
-            else quad(row[k], last[k], row[k + 1], last[k + 1], hex);
-          }
-        }
-        last = row;
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  return paintedMesh(geo);
-}
+const WINTER_COURSE = {
+  mats: winterMats,
+  turf: [TURF_LIGHT, TURF_DARK],
+  teeMat: 0x2f7d6b,
+  tree: snowyPine(),
+  rock: snowyRock(),
+  water: 0x2f9ccb,
+  glow: 0x0c4a78,
+  foam: 0xf4fbff,
+  banks: [SNOW, SNOW_SHADE, ICE, ICE_DEEP],
+};
 
-// Dresses a freshly built hole for winter. Only its looks: the ball rolls on the hole's own numbers
 export function dressForWinter(hole) {
   const beams = [];
-  const added = [];
-  const replaced = [];
-
-  hole.traverse((part) => {
-    const { kind } = part.userData;
-    if (kind === 'pine' || kind === 'rock') {
-      const copy = paintedMesh(kind === 'pine' ? pineGeo : rockGeo, { castShadow: true });
-      copy.position.copy(part.position);
-      if (kind === 'pine') copy.scale.copy(part.scale);
-      else copy.scale.setScalar(part.scale.z);
-      replaced.push([part, copy]);
-    } else if (kind === 'stream') {
-      const { water, foam } = part.userData;
-      water.color.set(0x2f9ccb);
-      water.emissive.set(0x0c4a78);
-      foam.color.set(0xf4fbff);
-      added.push(icyBanks(part.userData));
-    } else if (kind === 'turf') {
-      part.userData.paint(TURF_LIGHT, TURF_DARK);
-    } else if (kind === 'rail') {
-      part.material = winterMats.get(part.material) || part.material;
-      const snow = new THREE.Mesh(part.userData.topGeometry(), snowMat);
-      snow.receiveShadow = true;
-      added.push(snow);
-    } else if (kind === 'teeMat') {
-      part.material.color.set(0x2f7d6b);
-    } else if (kind === 'roofSnow') {
-      part.scale.setScalar(1.6);
-      part.position.y -= 0.14;
-    } else if (part.isMesh) {
-      if (isRailBeam(part)) beams.push(part);
-      part.material = winterMats.get(part.material) || part.material;
-    }
+  const rails = [];
+  dressHole(hole, {
+    ...WINTER_COURSE,
+    onPart(part) {
+      if (part.userData.kind === 'rail') {
+        rails.push(part);
+      } else if (part.userData.kind === 'roofSnow') {
+        part.scale.setScalar(1.6);
+        part.position.y -= 0.14;
+      } else if (part.isMesh && isRailBeam(part)) {
+        beams.push(part);
+      }
+    },
   });
-
-  for (const [old, copy] of replaced) {
-    old.parent.add(copy);
-    old.removeFromParent();
+  if (beams.length > 0) hole.add(railSnow(beams));
+  // The map holes build all their rails as one piece, and know the shape of its top
+  for (const rail of rails) {
+    const snow = new THREE.Mesh(rail.userData.topGeometry(), snowMat);
+    snow.receiveShadow = true;
+    hole.add(snow);
   }
-  if (beams.length > 0) added.push(railSnow(beams));
-  hole.add(...added);
 }
 
 // ---------------- Falling Snow ----------------
@@ -369,7 +285,8 @@ function flakeTexture() {
 }
 
 // A box of flakes that travels with the camera. Each one drops out at the bottom and comes back on top
-export function createSnowfall(count) {
+export function createSnowfall({ isTouchDevice }) {
+  const count = isTouchDevice ? 260 : 520;
   const rand = mulberry32(2412);
   const geo = new THREE.BufferGeometry();
   const spots = new Float32Array(count * 3);
@@ -389,7 +306,7 @@ export function createSnowfall(count) {
     new THREE.PointsMaterial({
       map: flakeTexture(),
       color: 0xffffff,
-      size: 0.13,
+      size: 0.18,
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
@@ -401,7 +318,7 @@ export function createSnowfall(count) {
   const wrap = (value, size) => ((value % size) + size) % size;
   let elapsed = 0;
   return {
-    points: snow,
+    object: snow,
     update(dt, camera) {
       elapsed += dt;
       const { position } = geo.attributes;

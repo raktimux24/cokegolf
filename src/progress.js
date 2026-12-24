@@ -1,8 +1,10 @@
-import { HOLE_BY_ID, starsFor } from './shared/course-data.js';
+import { HOLE_BY_ID, HOLE_DEFS, starsFor } from './shared/course-data.js';
 import { getLocalPbGhost } from './api.js';
 import { drawMapPath } from './map-mix.js';
+import { everyHoleOpen } from './test-version.js';
 
 const KEY_BESTS = 'beatmyputt_hole_bests_v1';
+const KEY_REACH = 'beatmyputt_map_reach_v1';
 
 function readBests() {
   try {
@@ -26,6 +28,33 @@ class HoleProgress {
       const strokes = [saved[id], getLocalPbGhost(id)?.strokes].filter((n) => Number.isInteger(n) && n > 0);
       if (strokes.length > 0) this.bests[id] = Math.min(...strokes);
     }
+    this.reach = this.readReach();
+    this.moveOn();
+  }
+
+  // The furthest open spot, from 1. It's kept apart from the bests, so a spot stays open when the hole on
+  // it changes. Before the map had holes of its own it was the championship's 15 in order
+  readReach() {
+    let saved = 0;
+    try {
+      saved = Number(localStorage.getItem(KEY_REACH));
+    } catch {
+      // work it out below
+    }
+    if (saved >= 1 && saved <= this.path.length) return saved;
+    const firstOpen = HOLE_DEFS.findIndex((h) => !this.bests[h.id]);
+    return firstOpen === -1 ? HOLE_DEFS.length : firstOpen + 1;
+  }
+
+  // Opens the next spot once the furthest one has been finished
+  moveOn() {
+    while (this.reach < this.path.length && this.bests[this.path[this.reach - 1]]) this.reach++;
+    if (everyHoleOpen) return;
+    try {
+      localStorage.setItem(KEY_REACH, String(this.reach));
+    } catch {
+      // ignore
+    }
   }
 
   isOnPath(holeId) {
@@ -40,14 +69,20 @@ class HoleProgress {
     return starsFor(this.bests[holeId], HOLE_BY_ID.get(holeId).par);
   }
 
-  // The first hole on the path that hasn't been finished, or null when they all have
+  // The hole to play next: the furthest open one, or else one that was left out before it. Null when
+  // every hole on the path is finished
   get nextId() {
-    return this.path.find((id) => !this.bests[id]) ?? null;
+    const furthest = this.path[this.reach - 1];
+    return this.bests[furthest] ? this.path.find((id) => !this.bests[id]) ?? null : furthest;
   }
 
   // A hole further along can be open too, if it was finished in a round or through a friend's link
   isOpen(holeId) {
-    return Boolean(this.bests[holeId]) || holeId === this.nextId;
+    return (
+      everyHoleOpen ||
+      Boolean(this.bests[holeId]) ||
+      (this.isOnPath(holeId) && this.path.indexOf(holeId) < this.reach)
+    );
   }
 
   get finishedCount() {
@@ -60,16 +95,21 @@ class HoleProgress {
 
   // Returns the hole this opens on the path, or null
   finish(holeId, strokes) {
-    const before = this.nextId;
+    const before = this.reach;
     if (!this.bests[holeId] || strokes < this.bests[holeId]) {
       this.bests[holeId] = strokes;
-      try {
-        localStorage.setItem(KEY_BESTS, JSON.stringify(this.bests));
-      } catch {
-        // ignore: the map still works until the page is closed
-      }
+      if (!everyHoleOpen) this.save();
     }
-    return this.nextId === before ? null : this.nextId;
+    this.moveOn();
+    return this.reach === before ? null : this.path[this.reach - 1];
+  }
+
+  save() {
+    try {
+      localStorage.setItem(KEY_BESTS, JSON.stringify(this.bests));
+    } catch {
+      // ignore: the map still works until the page is closed
+    }
   }
 }
 

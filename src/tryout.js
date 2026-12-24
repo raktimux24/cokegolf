@@ -1,9 +1,11 @@
 import { MAP_HOLE_DEFS } from './shared/course-data.js';
+import { isTestVersion } from './test-version.js';
 import { worldOf } from './worlds.js';
 
-// A shortcut for looking over new holes, on the page's address with ?tryout at the end: every map hole
-// as a button on the title card, open from the start
-export const isTryout = new URLSearchParams(window.location.search).has('tryout');
+// A shortcut for looking over new holes, in test versions only and with ?tryout at the end of the address:
+// every map hole as a button on the title card
+export const isTryout =
+  isTestVersion(window.location.hostname) && new URLSearchParams(window.location.search).has('tryout');
 
 export function showTryout(onPick) {
   const box = document.createElement('div');

@@ -468,6 +468,7 @@ export function createHole7() {
         })
       );
       iceMesh.receiveShadow = true;
+      iceMesh.userData.kind = 'ice';
       group.add(iceMesh);
 
       group.add(buildRail(minX - 0.08, maxZ + 0.08, minX - 0.08, minZ - 0.08, heightAt));
