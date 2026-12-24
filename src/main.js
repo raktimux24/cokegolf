@@ -30,6 +30,7 @@ import {
   downloadScorecardPng,
   shareText,
 } from './share.js';
+import { createMapHoles } from './courses/index.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
@@ -40,7 +41,12 @@ import { BallLooks } from './looks/ball-looks.js';
 import { Celebrations } from './looks/celebrations.js';
 import { LookPicker } from './looks/look-picker.js';
 import { lookIcon } from './looks/icons.js';
-import { MAX_HOLE_STROKES, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+import {
+  MAX_HOLE_STROKES,
+  getDailySprintHoleIds,
+  getUtcDateString,
+  isChampionshipHole,
+} from './shared/course-data.js';
 
 // Phones and tablets: the finger is the main pointer. Touch laptops keep the computer setup,
 // but their touches still go through the touch controls below.
@@ -131,8 +137,9 @@ const physics = new GolfPhysics();
 const ghostRecorder = new GhostRecorder();
 const celebrations = new Celebrations(scene, particles);
 const ghostPlayer = new GhostPlayer(scene, celebrations);
-const allHoles = createCourseHoles();
-let holes = [...allHoles];
+const championshipHoles = createCourseHoles();
+const allHoles = [...championshipHoles, ...createMapHoles()];
+let holes = [...championshipHoles];
 
 // The ball itself comes from the look the player picked
 const ballGroup = new THREE.Group();
@@ -312,11 +319,12 @@ function buildActiveHoleRoster(mode, challengeRun) {
       .filter(Boolean);
     if (selected.length > 0) return selected;
   }
-  return [...allHoles];
+  return [...championshipHoles];
 }
 
 // ---------------- Hole Map ----------------
-function openMap(selectId = progress.nextId ?? 1) {
+function openMap(holeId) {
+  const selectId = progress.isOnPath(holeId) ? holeId : progress.nextId ?? progress.path[0];
   cancelAim();
   // Without a shot played there's nothing to pick up again
   const midHole = gameMode === 'map' && gameState === 'playing' && strokes > 0 && !physics.sunk;
@@ -326,14 +334,20 @@ function openMap(selectId = progress.nextId ?? 1) {
   openedHoleId = null;
 }
 
+// Opens the map, or goes straight to one hole. That hole may not be on this player's own map
 function startOnMap(nickname) {
+  const holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null;
   playerNickname = nickname;
   gameMode = 'map';
   holes = [...allHoles];
   roundSaver = null;
   openedHoleId = null;
-  clearActiveChallenge();
   sound.startNewGameMusic();
+  if (holeId) {
+    playFromMap(holeId);
+    return;
+  }
+  clearActiveChallenge();
   openMap();
 }
 
@@ -348,10 +362,15 @@ function playFromMap(holeId) {
   ui.showPlaying(gameMode);
 }
 
+function leaveMapHole() {
+  openMap(openedHoleId ?? holes[currentHoleIdx].id);
+}
+
 function mapButtonLabel() {
   if (!openedHoleId) return 'Back to the Map';
-  const world = worldOf(openedHoleId);
-  return world.from === openedHoleId ? `Enter ${world.name}` : `Open Hole ${openedHoleId}`;
+  const { number } = allHoles.find((h) => h.id === openedHoleId);
+  const world = worldOf(number);
+  return world.from === number ? `Enter ${world.name}` : `Open Hole ${number}`;
 }
 
 function startGameSession(mode, nickname) {
@@ -538,7 +557,7 @@ const uiActions = {
   },
   onNextHole() {
     if (gameMode === 'map') {
-      openMap(openedHoleId ?? holes[currentHoleIdx].id);
+      leaveMapHole();
       return;
     }
     const nextIdx = findNextUnplayedHole(currentHoleIdx);
@@ -621,7 +640,7 @@ const uiActions = {
   },
   onRequestMenu() {
     if (gameMode === 'map' && (gameState === 'playing' || gameState === 'holeComplete')) {
-      openMap(openedHoleId ?? holes[currentHoleIdx].id);
+      leaveMapHole();
       return;
     }
     if (gameState === 'playing' && hasActiveProgress()) {
@@ -660,7 +679,7 @@ const uiActions = {
 };
 const ui = new GameUI(uiActions);
 
-const holeMap = new HoleMap(allHoles, {
+const holeMap = new HoleMap(progress.path.map((id) => allHoles.find((h) => h.id === id)), {
   onPlay: playFromMap,
   onClose: performReturnToMenu,
   ballPicture: () => lookIcon(looks.look.skin),
@@ -732,13 +751,14 @@ function loadHole(index) {
   clearSplash();
   celebrations.clear();
   holeShare = null;
-  showWorld(gameMode === 'map' ? worldOf(hole.id) : WORLDS[0]);
+  showWorld(gameMode === 'map' ? worldOf(hole.number) : WORLDS[0]);
   ui.setChallengePillVisible(
     Boolean(activeChallenge) && (!activeChallenge.holeId || activeChallenge.holeId === hole.id)
   );
 
   if (activeHoleMesh) {
     scene.remove(activeHoleMesh.group);
+    activeHoleMesh.group.traverse((part) => part.geometry?.dispose()); // Or a long session fills a phone's memory
   }
   activeHoleMesh = hole.buildMesh();
   scenery.dress(activeHoleMesh.group);
@@ -765,7 +785,9 @@ function loadHole(index) {
 function updateHud() {
   const hole = holes[currentHoleIdx];
   ui.updateHUD(currentHoleIdx, holes.length, hole, strokes, scores, holes);
-  if (gameMode === 'map') ui.showBestInHud(hole, progress.bestOn(hole.id));
+  if (gameMode === 'map') {
+    ui.showBestInHud(hole, progress.bestOn(hole.id), progress.isOnPath(hole.id) ? progress.path.length : null);
+  }
 }
 
 // Initialize Daily Sprint info, Streak badge, ?challenge=<id> URL param, and load Hole 1 backdrop
@@ -785,9 +807,11 @@ async function loadDailyInfo() {
 }
 
 function acceptChallenge(challenge) {
-  // Yesterday's daily hole is still one of the 15, so it stays playable there
-  if (challenge.holeId && challenge.mode === 'daily' && challenge.dailyDate !== dailyInfo.date) {
-    challenge.mode = 'championship';
+  // A single hole is raced in today's Daily if it's from there, or else in the championship if it's one of
+  // the 15. Map holes, and Daily holes of days gone by, stand on their own
+  const isTodays = challenge.mode === 'daily' && challenge.dailyDate === dailyInfo.date;
+  if (challenge.holeId && !isTodays) {
+    challenge.mode = isChampionshipHole(challenge.holeId) ? 'championship' : 'map';
   }
   activeChallenge = challenge;
   ui.setChallengeBanner(challenge);
@@ -1309,6 +1333,9 @@ function animate() {
       if (events.bounceSpeed > 0.8) banked = true;
     }
 
+    if (events.landed) sound.playBounce(events.bounceSpeed, 'wood');
+    if (events.tunnel) sound.playTunnel(Boolean(physics.tunnel));
+
     if (events.water || events.oob) {
       loseBall(hole, events.water);
     }
@@ -1352,6 +1379,7 @@ function animate() {
             rival: activeChallenge?.nickname,
             rivalStrokes: challengeStrokesOn(hole),
             onMap: gameMode === 'map' ? mapButtonLabel() : null,
+            isBonus: gameMode === 'map' && !progress.isOnPath(hole.id),
           });
         }
       }, 950);

@@ -41,7 +41,7 @@ export class HoleMap {
   constructor(holes, { onPlay, onClose, ballPicture }) {
     this.holes = holes;
     this.cb = { onPlay, onClose, ballPicture };
-    this.selectedId = 1;
+    this.selectedId = holes[0].id;
     this.ballAt = null; // The hole the ball rests on
     this.resumeId = null; // The hole left half played, if any
     this.el = {
@@ -75,10 +75,15 @@ export class HoleMap {
     this.resumeId = resumeId;
     this.selectedId = selectId;
     this.el.root.classList.remove('hidden');
-    this.ballAt = openedId ? openedId - 1 : selectId;
+    this.ballAt = openedId ? this.idBefore(openedId) : selectId;
     this.draw();
     if (openedId) this.rollTo(openedId);
     this.el.play.focus({ preventScroll: true });
+  }
+
+  // The hole before this one on the path
+  idBefore(holeId) {
+    return this.holes[this.holes.findIndex((h) => h.id === holeId) - 1].id;
   }
 
   hide() {
@@ -390,7 +395,7 @@ export class HoleMap {
       '<span class="map-stop-disc"><span class="map-stop-num"></span>' +
       '<svg class="map-lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7.5a5 5 0 0 1 10 0V10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor"/></svg></span>' +
       '<span class="map-stop-stars"></span><span class="map-stop-name"></span>';
-    btn.querySelector('.map-stop-num').textContent = String(hole.id);
+    btn.querySelector('.map-stop-num').textContent = String(hole.number);
     btn.querySelector('.map-stop-name').textContent = hole.name;
     btn.addEventListener('click', () => this.select(hole.id));
     this.el.scene.append(btn);
@@ -408,7 +413,7 @@ export class HoleMap {
       const el = this.stopEls.get(hole.id);
       const best = progress.bestOn(hole.id);
       const open = progress.isOpen(hole.id) && hole.id !== this.rollingTo;
-      const stars = progress.starsOn(hole);
+      const stars = progress.starsOn(hole.id);
       el.classList.toggle('locked', !open);
       el.classList.toggle('done', Boolean(best));
       el.classList.toggle('next', open && !best);
@@ -416,12 +421,13 @@ export class HoleMap {
       el.querySelector('.map-stop-stars').innerHTML = best ? starRow(stars) : '';
       el.setAttribute(
         'aria-label',
-        `Hole ${hole.id}, ${hole.name}. ${best ? starsText(stars) : open ? 'Open' : 'Locked'}`
+        `Hole ${hole.number}, ${hole.name}. ${best ? starsText(stars) : open ? 'Open' : 'Locked'}`
       );
     }
 
     WORLDS.forEach((world, w) => {
-      const reached = progress.isOpen(world.from) && world.from !== this.rollingTo;
+      const first = this.holes[world.from - 1].id;
+      const reached = progress.isOpen(first) && first !== this.rollingTo;
       this.signs[w].classList.toggle('locked', !reached);
       this.signs[w].lastChild.textContent = reached
         ? `Holes ${world.from} to ${world.to}`
@@ -433,21 +439,21 @@ export class HoleMap {
 
   // The end of the walked part of the route
   furthestId() {
-    const reached = progress.nextId ?? this.holes.length;
-    return reached === this.rollingTo ? reached - 1 : reached;
+    const reached = this.holes[progress.reach - 1].id;
+    return reached === this.rollingTo ? this.idBefore(reached) : reached;
   }
 
   refreshPanel() {
     const hole = this.holes.find((h) => h.id === this.selectedId);
     const best = progress.bestOn(hole.id);
     const open = progress.isOpen(hole.id);
-    const stars = progress.starsOn(hole);
-    this.el.title.textContent = `${hole.id}. ${hole.name}`;
+    const stars = progress.starsOn(hole.id);
+    this.el.title.textContent = `${hole.number}. ${hole.name}`;
     this.el.holeStars.innerHTML = starRow(stars);
     this.el.holeStars.setAttribute('aria-label', starsText(stars));
 
     if (!open) {
-      this.el.detail.textContent = `Finish hole ${hole.id - 1} to open this one.`;
+      this.el.detail.textContent = `Finish hole ${hole.number - 1} to open this one.`;
     } else if (!best) {
       this.el.detail.textContent = `Par ${hole.par}. Beat it for 3 stars.`;
     } else {

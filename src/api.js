@@ -1,4 +1,4 @@
-import { getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+import { HOLE_BY_ID, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
 
 const KEY_NICKNAME = 'cokegolf_nickname';
 const KEY_PB_GHOSTS = 'cokegolf_pb_ghosts_v1';
@@ -173,7 +173,11 @@ export async function fetchHoleGhosts({ mode, date, holeId, challengeId }) {
 export async function fetchChallengeRun(runId) {
   try {
     const res = await fetch(`/api/challenge/${encodeURIComponent(runId)}`);
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const run = await res.json();
+      // A page left open since before a hole was added can't show that hole
+      return run.holeId && !HOLE_BY_ID.has(run.holeId) ? null : run;
+    }
   } catch {
     // ignore
   }

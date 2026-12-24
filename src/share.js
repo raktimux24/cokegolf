@@ -176,7 +176,7 @@ export function downloadScorecardPng({
     ctx.textAlign = 'left';
     ctx.fillStyle = '#b84300';
     ctx.font = '800 15px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`HOLE ${h.id} • PAR ${h.par}`, x + 16, y + 30);
+    ctx.fillText(`HOLE ${h.number ?? i + 1} • PAR ${h.par}`, x + 16, y + 30);
 
     ctx.fillStyle = '#1a2433';
     ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';

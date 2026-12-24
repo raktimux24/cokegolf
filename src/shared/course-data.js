@@ -3,6 +3,7 @@
 // Highest stroke count a hole can record. Splashes add strokes, so a rough hole can run long
 export const MAX_HOLE_STROKES = 99;
 
+// The 15-hole championship. Its leaderboard only stays fair as long as these are the same for everyone
 export const HOLE_DEFS = [
   { id: 1, name: 'Alpine Meadow', par: 2, tier: 'classic' },
   { id: 2, name: 'Timber Creek', par: 3, tier: 'classic' },
@@ -21,7 +22,60 @@ export const HOLE_DEFS = [
   { id: 15, name: "Devil's Summit", par: 5, tier: 'extreme' },
 ];
 
-export const HOLE_BY_ID = new Map(HOLE_DEFS.map((h) => [h.id, h]));
+// Holes that are only on the hole map. `spot` is the place on the path a hole can stand at. A spot with
+// several holes gives each player one of them (see map-mix.js)
+export const MAP_HOLE_DEFS = [
+  { id: 101, name: 'Clover Leaf', par: 3, spot: 1 },
+  { id: 201, name: 'Picnic Blanket', par: 3, spot: 1 },
+  { id: 102, name: 'Butterfly Garden', par: 3, spot: 2 },
+  { id: 202, name: 'Honeycomb', par: 4, spot: 2 },
+  { id: 103, name: 'Duck Pond', par: 3, spot: 3 },
+  { id: 203, name: 'Rabbit Burrows', par: 3, spot: 3 },
+  { id: 104, name: "Shepherd's Crook", par: 3, spot: 4 },
+  { id: 204, name: 'Carousel', par: 3, spot: 4 },
+  { id: 105, name: 'Babbling Brook', par: 3, spot: 5 },
+  { id: 205, name: 'Hay Maze', par: 4, spot: 5 },
+  { id: 106, name: 'Saguaro', par: 4, spot: 6 },
+  { id: 206, name: 'Mine Cart Crossing', par: 4, spot: 6 },
+  { id: 107, name: 'Sand Dunes', par: 3, spot: 7 },
+  { id: 207, name: 'Oasis', par: 3, spot: 7 },
+  { id: 108, name: 'Rattlesnake Bend', par: 4, spot: 8 },
+  { id: 208, name: 'Canyon Leap', par: 3, spot: 8 },
+  { id: 109, name: 'Pinball Gulch', par: 4, spot: 9 },
+  { id: 209, name: 'Dust Devil', par: 3, spot: 9 },
+  { id: 110, name: 'Mesa Steps', par: 4, spot: 10 },
+  { id: 210, name: 'Volcano', par: 3, spot: 10 },
+  { id: 111, name: 'Goat Trail', par: 4, spot: 11 },
+  { id: 211, name: 'Ghost Town', par: 4, spot: 11 },
+  { id: 112, name: 'Snowflake', par: 3, spot: 12 },
+  { id: 212, name: 'Ski Slalom', par: 3, spot: 12 },
+  { id: 113, name: 'Curling Club', par: 4, spot: 13 },
+  { id: 213, name: 'Bobsled Spiral', par: 3, spot: 13 },
+  { id: 114, name: 'Penguin Parade', par: 4, spot: 14 },
+  { id: 214, name: 'Thin Ice', par: 4, spot: 14 },
+  { id: 115, name: 'Ice Castle', par: 5, spot: 15 },
+  { id: 215, name: 'Ski Jump', par: 4, spot: 15 },
+];
+
+export const MAP_SPOTS = 15;
+
+// The holes that can stand at a spot. A spot that has none of its own yet borrows the championship's
+export function holeIdsForSpot(spot) {
+  const own = MAP_HOLE_DEFS.filter((h) => h.spot === spot).map((h) => h.id);
+  return own.length > 0 ? own : [spot];
+}
+
+// Every hole in the game. `number` is what the player sees: the place in the championship or on the map
+export const HOLE_BY_ID = new Map([
+  ...HOLE_DEFS.map((h) => [h.id, { ...h, number: h.id }]),
+  ...MAP_HOLE_DEFS.map((h) => [h.id, { ...h, number: h.spot }]),
+]);
+
+const CHAMPIONSHIP_IDS = new Set(HOLE_DEFS.map((h) => h.id));
+
+export function isChampionshipHole(holeId) {
+  return CHAMPIONSHIP_IDS.has(holeId);
+}
 
 // Points system: fewer strokes = higher reward!
 export function calculateHolePoints(strokes, par) {
@@ -47,6 +101,10 @@ export function getUtcDateString(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }
 
+// The Daily's holes, from the day each pool takes over. A new pool has to start on a day that's still to
+// come: changing today's pick would swap the holes in the middle of the day
+const DAILY_POOLS = [{ from: '', holes: HOLE_DEFS }];
+
 // Deterministic hash from YYYY-MM-DD UTC string -> picks 1 Classic, 1 Hard, 1 Extreme hole
 function fnv1aHash(str) {
   let h = 2166136261;
@@ -58,9 +116,10 @@ function fnv1aHash(str) {
 }
 
 export function getDailySprintHoleIds(utcDateStr = getUtcDateString()) {
-  const classics = HOLE_DEFS.filter((h) => h.tier === 'classic').map((h) => h.id);
-  const hards = HOLE_DEFS.filter((h) => h.tier === 'hard').map((h) => h.id);
-  const extremes = HOLE_DEFS.filter((h) => h.tier === 'extreme').map((h) => h.id);
+  const { holes } = DAILY_POOLS.findLast((pool) => pool.from <= utcDateStr);
+  const classics = holes.filter((h) => h.tier === 'classic').map((h) => h.id);
+  const hards = holes.filter((h) => h.tier === 'hard').map((h) => h.id);
+  const extremes = holes.filter((h) => h.tier === 'extreme').map((h) => h.id);
 
   // The old name stays in the seed: changing it would swap the daily holes mid-day
   const seed = fnv1aHash(`cokegolf-daily:${utcDateStr}`);

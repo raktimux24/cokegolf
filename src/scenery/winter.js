@@ -245,10 +245,13 @@ const WINTER_COURSE = {
 
 export function dressForWinter(hole) {
   const beams = [];
+  const rails = [];
   dressHole(hole, {
     ...WINTER_COURSE,
     onPart(part) {
-      if (part.userData.kind === 'roofSnow') {
+      if (part.userData.kind === 'rail') {
+        rails.push(part);
+      } else if (part.userData.kind === 'roofSnow') {
         part.scale.setScalar(1.6);
         part.position.y -= 0.14;
       } else if (part.isMesh && isRailBeam(part)) {
@@ -257,6 +260,12 @@ export function dressForWinter(hole) {
     },
   });
   if (beams.length > 0) hole.add(railSnow(beams));
+  // The map holes build all their rails as one piece, and know the shape of its top
+  for (const rail of rails) {
+    const snow = new THREE.Mesh(rail.userData.topGeometry(), snowMat);
+    snow.receiveShadow = true;
+    hole.add(snow);
+  }
 }
 
 // ---------------- Falling Snow ----------------

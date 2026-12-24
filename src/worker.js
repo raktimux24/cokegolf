@@ -1,5 +1,6 @@
 import {
   HOLE_BY_ID,
+  HOLE_DEFS,
   MAX_HOLE_STROKES,
   calculateHolePoints,
   getDailySprintHoleIds,
@@ -454,14 +455,14 @@ async function handlePostRun(request, env) {
   }
 
   let dailyDate = '';
-  let allowedDailyIds = null;
+  let allowedIds = HOLE_DEFS.map((h) => h.id);
   if (mode === 'daily') {
     // A round that started before midnight can still be finished
     dailyDate = existing ? existing.daily_date : acceptedDailyDate(body?.dailyDate);
     if (dailyDate === null) {
       return jsonResponse({ error: 'Daily challenge date expired' }, 400);
     }
-    allowedDailyIds = getDailySprintHoleIds(dailyDate);
+    allowedIds = getDailySprintHoleIds(dailyDate);
   }
 
   const holeResults = Array.isArray(body?.holeResults) ? body.holeResults : null;
@@ -500,8 +501,8 @@ async function handlePostRun(request, env) {
       return jsonResponse({ error: 'Invalid or duplicate holeId' }, 400);
     }
     // Any order: a challenge link can start the round on its second or third hole
-    if (mode === 'daily' && !allowedDailyIds.includes(holeId)) {
-      return jsonResponse({ error: 'Hole is not in the Daily Sprint' }, 400);
+    if (!allowedIds.includes(holeId)) {
+      return jsonResponse({ error: 'Hole is not in this round' }, 400);
     }
     if (!isValidStrokeCount(strokes)) {
       return jsonResponse({ error: 'Invalid stroke count' }, 400);
