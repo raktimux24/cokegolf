@@ -11,16 +11,65 @@ export const BGM_TRACKS = [
   { title: 'Starlight Drift', src: '/audio/starlight_drift.mp3' },
 ];
 
-class SoundEngine {
+export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
     this.bgmAudio = null;
+    this.preloadAudio = null;
     this.lastTrackIdx = -1;
     this.trackQueue = [];
+    this.preloadedTrack = null;
     this.currentTrack = null;
+    this.bgmPlaying = false;
+    this.bgmPendingPlay = false;
+    this.hidden = false;
     this.bgmVolume = 0.28;
     this.place = null;
+    this.prepareInitialTrack();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const resumeIfPending = () => {
+        if (this.bgmPlaying && this.bgmPendingPlay && this.bgmAudio && !this.hidden) {
+          this.tryPlayBgm();
+        }
+      };
+      window.addEventListener('pointerdown', resumeIfPending, { passive: true });
+      window.addEventListener('keydown', resumeIfPending, { passive: true });
+    }
+  }
+
+  // Create one persistent Audio element and buffer the first track while the user is on the menu
+  prepareInitialTrack() {
+    if (typeof Audio === 'undefined' || BGM_TRACKS.length === 0) return;
+    const first = BGM_TRACKS[this.nextTrackIdx()];
+    this.preloadedTrack = first;
+
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.src = first.src;
+    audio.onended = () => {
+      if (this.bgmPlaying && !this.hidden) {
+        this.playTrack(BGM_TRACKS[this.nextTrackIdx()]);
+      }
+    };
+    audio.load();
+    this.bgmAudio = audio;
+  }
+
+  // Warm the upcoming track into the browser cache so track-to-track transitions have no gap
+  preloadNextTrack() {
+    if (typeof Audio === 'undefined' || BGM_TRACKS.length < 2) return;
+    const nextIdx = this.peekNextTrackIdx();
+    const nextTrack = BGM_TRACKS[nextIdx];
+    if (!nextTrack) return;
+    if (!this.preloadAudio) {
+      this.preloadAudio = new Audio();
+      this.preloadAudio.preload = 'auto';
+    }
+    if (this.preloadAudio.src !== nextTrack.src) {
+      this.preloadAudio.src = nextTrack.src;
+      this.preloadAudio.load();
+    }
   }
 
   init() {
@@ -33,6 +82,9 @@ class SoundEngine {
     if (this.ctx && this.ctx.state !== 'running') {
       this.ctx.resume();
     }
+    if (this.bgmPlaying && this.bgmPendingPlay && this.bgmAudio && !this.hidden) {
+      this.tryPlayBgm();
+    }
   }
 
   // The sounds of a place on the map (see ambience.js). null for a round, or the title screen
@@ -43,51 +95,77 @@ class SoundEngine {
     this.ambience.show(place);
   }
 
+  ensureQueue() {
+    if (this.trackQueue.length > 0) return;
+    const order = BGM_TRACKS.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    // Avoid repeating the track that just finished across queue refills
+    if (order.length > 1 && order[0] === this.lastTrackIdx) {
+      const swap = 1 + Math.floor(Math.random() * (order.length - 1));
+      [order[0], order[swap]] = [order[swap], order[0]];
+    }
+    this.trackQueue = order;
+  }
+
+  peekNextTrackIdx() {
+    this.ensureQueue();
+    return this.trackQueue[0];
+  }
+
   // Shuffle-bag track picker: plays every track once in random order before repeating
   nextTrackIdx() {
-    if (this.trackQueue.length === 0) {
-      const order = BGM_TRACKS.map((_, i) => i);
-      for (let i = order.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [order[i], order[j]] = [order[j], order[i]];
-      }
-      // Avoid repeating the track that just finished across queue refills
-      if (order.length > 1 && order[0] === this.lastTrackIdx) {
-        const swap = 1 + Math.floor(Math.random() * (order.length - 1));
-        [order[0], order[swap]] = [order[swap], order[0]];
-      }
-      this.trackQueue = order;
-    }
+    this.ensureQueue();
     const idx = this.trackQueue.shift();
     this.lastTrackIdx = idx;
     return idx;
   }
 
-  // Pick a background score for each new game (shuffled rotation; advances automatically when a track ends)
-  startNewGameMusic() {
-    this.init();
-    const track = BGM_TRACKS[this.nextTrackIdx()];
-    this.currentTrack = track;
+  tryPlayBgm() {
+    if (!this.bgmAudio) return;
+    this.bgmAudio.muted = this.muted; // iPhones ignore volume changes from a page, but not this
+    this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
+    this.bgmPendingPlay = false;
+    const p = this.bgmAudio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        if (this.bgmPlaying) this.bgmPendingPlay = true;
+      });
+    }
+  }
 
-    if (this.bgmAudio) {
-      this.bgmAudio.onended = null;
-      this.bgmAudio.pause();
-      this.bgmAudio.currentTime = 0;
+  playTrack(track, { alreadyLoaded = false } = {}) {
+    if (!this.bgmAudio) this.prepareInitialTrack();
+    if (!this.bgmAudio || !track) return null;
+
+    this.currentTrack = track;
+    this.bgmPlaying = true;
+
+    if (!alreadyLoaded) {
+      this.bgmAudio.src = track.src;
+      try {
+        this.bgmAudio.currentTime = 0;
+      } catch {
+        // Ignore if media metadata isn't ready yet
+      }
     }
 
-    const audio = new Audio(track.src);
-    audio.muted = this.muted; // iPhones ignore volume changes from a page, but not this
-    audio.volume = this.muted ? 0 : this.bgmVolume;
-    audio.onended = () => {
-      if (this.bgmAudio === audio) {
-        this.startNewGameMusic();
-      }
-    };
-    this.bgmAudio = audio;
-    audio.play().catch(() => {
-      // Ignore autoplay promise rejection if user gesture hasn't unlocked audio yet
-    });
+    this.tryPlayBgm();
+    this.preloadNextTrack();
     return track;
+  }
+
+  // Pick a background score for each new game (reuses the single unlocked Audio element for instant start & reliable looping)
+  startNewGameMusic() {
+    this.init();
+    if (this.preloadedTrack && this.bgmAudio) {
+      const track = this.preloadedTrack;
+      this.preloadedTrack = null;
+      return this.playTrack(track, { alreadyLoaded: true });
+    }
+    return this.playTrack(BGM_TRACKS[this.nextTrackIdx()]);
   }
 
   toggleMute() {
@@ -102,15 +180,16 @@ class SoundEngine {
   }
 
   setBackgrounded(hidden) {
+    this.hidden = hidden;
     if (this.ambience?.scene) {
       if (hidden) this.ctx.suspend();
       else this.ctx.resume();
     }
-    if (!this.bgmAudio) return;
+    if (!this.bgmAudio || !this.bgmPlaying) return;
     if (hidden) {
       this.bgmAudio.pause();
     } else {
-      this.bgmAudio.play().catch(() => {});
+      this.tryPlayBgm();
     }
   }
 
