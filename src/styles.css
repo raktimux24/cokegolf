@@ -606,6 +606,35 @@ select {
   display: none;
 }
 
+.handle-ideas {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.handle-ideas button {
+  margin-top: 6px;
+  padding: 7px 13px;
+  border: 1.5px solid rgba(26, 36, 51, 0.16);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.handle-standing {
+  display: block;
+  letter-spacing: 0;
+  color: #1e8a57;
+}
+
+.handle-standing:empty {
+  display: none;
+}
+
 .handle-label {
   font-size: 10.5px;
   font-weight: 800;

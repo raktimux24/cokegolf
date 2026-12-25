@@ -1,6 +1,7 @@
 import { HOLE_BY_ID, calculateHolePoints, starsFor } from './shared/course-data.js';
 import { whatsAppLink } from './share.js';
-import { getStoredNickname, sanitizeHandleClient, saveStoredNickname } from './api.js';
+import { getStoredNickname, sanitizeHandleClient } from './api.js';
+import { HANDLE_MIN } from './shared/handles.js';
 import { starRow } from './hole-map.js';
 import { progress } from './progress.js';
 import { MAPS } from './worlds.js';
@@ -40,7 +41,7 @@ function ordinal(n) {
   return `${n}${tail}`;
 }
 
-const DEFAULT_NICKNAME = 'AlpineAce';
+const HANDLE_CHECK_DELAY_MS = 450;
 
 // With the same strokes on a map hole, the ball that rolled for less time wins
 function ghostVerdict(rival, strokes, rivalStrokes, rollMs, rivalMs) {
@@ -123,6 +124,8 @@ export class GameUI {
       challengeBannerText: document.getElementById('challenge-banner-text'),
       handleRow: document.getElementById('handle-row'),
       handleHint: document.getElementById('handle-hint'),
+      handleStanding: document.getElementById('handle-standing'),
+      handleIdeas: document.getElementById('handle-ideas'),
       nicknameInput: document.getElementById('input-nickname'),
       btnModeMap: document.getElementById('btn-mode-map'),
       mapModeStars: document.getElementById('map-mode-stars'),
@@ -146,8 +149,6 @@ export class GameUI {
       recordPlace: document.getElementById('record-place'),
       recordRows: document.getElementById('record-rows'),
       btnHoleRecords: document.getElementById('btn-hole-records'),
-      recordNameForm: document.getElementById('record-name-form'),
-      recordNameInput: document.getElementById('record-name-input'),
       completeLastLabel: document.getElementById('complete-last-label'),
       lbTitle: document.getElementById('lb-title'),
       lbHead: document.getElementById('lb-head'),
@@ -187,10 +188,6 @@ export class GameUI {
 
     this.boardHole = null; // The hole whose list is open in the leaderboard, if any
     document.getElementById('btn-hole-records').addEventListener('click', () => this.cb.onOpenHoleBoard());
-    document.getElementById('record-name-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      this.saveRecordName();
-    });
     this.activeLeaderboardMode = 'championship';
     this.toastTimer = null;
     this.el.nicknameInput.value = getStoredNickname();
@@ -200,7 +197,7 @@ export class GameUI {
         this.el.nicknameInput.value = clean;
       }
       this.clearHandleError();
-      this.updateHandleUi();
+      this.askAboutHandle();
     });
     this.el.nicknameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -215,6 +212,7 @@ export class GameUI {
     this.refreshMapCard();
     this.updateStartLabel();
     this.updateHandleUi();
+    this.askAboutHandle(0);
 
     this.el.btnModeChampionship.addEventListener('click', () => this.setMode('championship'));
     this.el.btnModeDaily.addEventListener('click', () => this.setMode('daily'));
@@ -270,30 +268,74 @@ export class GameUI {
     });
   }
 
+  setHandle(nickname) {
+    this.el.nicknameInput.value = nickname;
+    this.clearHandleError();
+    this.askAboutHandle(0);
+  }
+
+  // Tells the player whether the handle is free, a moment after they stop typing
+  askAboutHandle(delay = HANDLE_CHECK_DELAY_MS) {
+    clearTimeout(this.handleTimer);
+    this.setHandleStanding(null);
+    const nickname = this.getValidNickname({ silent: true });
+    if (!nickname) return;
+    this.handleTimer = setTimeout(async () => {
+      const answer = await this.cb.onCheckHandle(nickname);
+      if (!answer || this.getValidNickname({ silent: true }) !== nickname) return; // They typed on
+      if (answer.standing === 'taken') this.showHandleTaken(answer.suggestions);
+      else if (answer.standing === 'blocked') this.setHandleHint(answer.error, true);
+      else this.setHandleStanding(answer.standing);
+    }, delay);
+  }
+
+  setHandleStanding(standing) {
+    this.el.handleStanding.textContent = { free: '✓ Available', yours: '✓ Yours' }[standing] || '';
+  }
+
+  showHandleTaken(suggestions = []) {
+    this.setHandleHint('Taken. If it\'s yours on another device, use "Move my progress". Or pick:', true);
+    this.el.handleIdeas.replaceChildren(
+      ...suggestions.map((idea) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = idea;
+        button.addEventListener('click', () => this.setHandle(idea));
+        return button;
+      })
+    );
+  }
+
   updateHandleUi() {
-    const clean = sanitizeHandleClient(this.el.nicknameInput.value);
-    const ready = clean.length >= 3;
+    const ready = Boolean(this.getValidNickname({ silent: true }));
     this.el.btnStart.classList.toggle('needs-handle', !ready);
     if (!this.el.handleRow.classList.contains('is-error')) {
-      this.el.handleHint.textContent = 'Choose a unique handle (3–12 chars) to play';
-      this.el.handleHint.classList.remove('is-error');
+      this.setHandleHint('Choose a unique handle (3–12 chars) to play', false);
       this.el.handleHint.classList.toggle('hidden', ready);
     }
   }
 
-  setHandleError(message) {
+  setHandleHint(message, isError) {
+    this.el.handleRow.classList.toggle('is-error', isError);
+    this.el.handleHint.classList.toggle('is-error', isError);
+    this.el.handleHint.textContent = message;
+    this.el.handleHint.classList.remove('hidden');
+    this.el.handleIdeas.replaceChildren();
+    if (isError) this.setHandleStanding(null);
+  }
+
+  // When the player tries to start with a handle that won't do
+  setHandleError(message, { taken = false, suggestions = [] } = {}) {
+    clearTimeout(this.handleTimer);
     this.el.handleRow.classList.remove('is-error');
     void this.el.handleRow.offsetWidth; // replay shake on repeated attempts
-    this.el.handleRow.classList.add('is-error');
-    this.el.handleHint.textContent = message;
-    this.el.handleHint.classList.add('is-error');
-    this.el.handleHint.classList.remove('hidden');
+    if (taken) this.showHandleTaken(suggestions);
+    else this.setHandleHint(message, true);
     this.el.nicknameInput.focus();
   }
 
   clearHandleError() {
     this.el.handleRow.classList.remove('is-error');
-    this.el.handleHint.classList.remove('is-error');
     this.updateHandleUi();
   }
 
@@ -305,7 +347,7 @@ export class GameUI {
 
   getValidNickname({ silent = false } = {}) {
     const raw = sanitizeHandleClient(this.el.nicknameInput.value);
-    if (raw.length < 3) {
+    if (raw.length < HANDLE_MIN) {
       if (!silent) {
         this.setHandleError('Enter a unique handle (3–12 chars) to play');
       }
@@ -582,7 +624,6 @@ export class GameUI {
   setHoleRecords(board) {
     this.el.completeRecords.classList.toggle('hidden', !board);
     this.el.recordRows.innerHTML = '';
-    this.el.recordNameForm.classList.add('hidden');
     this.el.btnHoleRecords.classList.toggle('hidden', !board?.top);
     if (!board) return;
     if (!board.top) {
@@ -613,23 +654,6 @@ export class GameUI {
       li.children[2].textContent = recordText(row);
       this.el.recordRows.append(li);
     }
-    const nameless = mine.rank <= 5 && this.playedAs === DEFAULT_NICKNAME;
-    this.el.recordNameForm.classList.toggle('hidden', !nameless);
-  }
-
-  saveRecordName() {
-    const name = sanitizeHandleClient(this.el.recordNameInput.value);
-    if (name.length < 3) {
-      this.showToast('Names have 3 to 12 letters or numbers');
-      return;
-    }
-    saveStoredNickname(name);
-    this.el.nicknameInput.value = name;
-    this.playedAs = name;
-    const own = this.el.recordRows.querySelector('.mine strong');
-    if (own) own.textContent = name;
-    this.el.recordNameForm.classList.add('hidden');
-    this.cb.onNameForRecords(name);
   }
 
   // ---------------- One Hole's Records ----------------

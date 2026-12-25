@@ -10,6 +10,8 @@ import {
   getUtcDateString,
   isMapHole,
 } from './shared/course-data.js';
+import { claimHandle, nameForScore, standingOf, suggestionsFor } from './handles.js';
+import { HANDLE_MAX, HANDLE_MIN } from './shared/handles.js';
 import { lookCode, parseLook } from './shared/looks.js';
 import { getReady, whyImpossible } from './shared/record-check.js';
 import { mapTotalId, publicId, recordId } from './shared/record-ids.js';
@@ -26,6 +28,8 @@ const MAX_WATCHED_GHOSTS = 95; // A database query takes at most 100 values
 const MAX_RECORD_HOLES = 90;
 const RATE_LIMIT_MAX_RECORDS = 1500;
 const RATE_LIMIT_MAX_HANDLES = 300;
+const RATE_LIMIT_MAX_HANDLE_CHECKS = 900; // As they're typed
+const RATE_LIMIT_MAX_NEW_HANDLES = 40; // So nobody can take them all
 // Records on the map's holes live beside the ghosts, with this in place of a day. The index on that table
 // already has them in the right order, and every record can be raced like any other ghost
 const RECORD = 'record';
@@ -52,9 +56,14 @@ function jsonResponse(data, status = 200) {
 function sanitizeNickname(raw) {
   if (typeof raw !== 'string') return null;
   const clean = raw.trim().replace(/\s+/g, ' ');
-  if (clean.length < 3 || clean.length > 12) return null;
+  if (clean.length < HANDLE_MIN || clean.length > HANDLE_MAX) return null;
   if (!/^[A-Za-z0-9 _-]+$/.test(clean)) return null;
   return clean;
+}
+
+// The secret key in a request, or null
+function keyIn(raw) {
+  return SAVE_KEY_PATTERN.test(String(raw || '')) ? String(raw) : null;
 }
 
 function validateKeyframes(raw) {
@@ -370,12 +379,12 @@ async function handlePostHoleGhost(request, env) {
   }
 
   const id = String(body?.id || '');
-  const nickname = sanitizeNickname(body?.nickname);
+  const handle = sanitizeNickname(body?.nickname);
   const mode = ['daily', 'championship'].includes(body?.mode) ? body.mode : null;
   const def = HOLE_BY_ID.get(Number(body?.holeId));
   const strokes = Number(body?.strokes);
   const keyframes = validateKeyframes(body?.keyframes);
-  if (!/^[a-f0-9]{12}$/.test(id) || !nickname || !mode || !def || !isValidStrokeCount(strokes) || !keyframes) {
+  if (!/^[a-f0-9]{12}$/.test(id) || !handle || !mode || !def || !isValidStrokeCount(strokes) || !keyframes) {
     return jsonResponse({ error: 'Invalid ghost' }, 400);
   }
 
@@ -389,6 +398,7 @@ async function handlePostHoleGhost(request, env) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
 
+  const nickname = await nameForScore(env.DB, { handle, playerKey: keyIn(body?.playerKey), seed: id });
   // One statement, so an ID can never be added to twice or attached to someone else's round
   const { meta } = await env.DB.prepare(
     `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at)
@@ -519,7 +529,7 @@ async function handlePostRecord(request, env) {
   }
 
   const playerKey = String(body?.playerKey || '');
-  const nickname = sanitizeNickname(body?.nickname);
+  const handle = sanitizeNickname(body?.nickname);
   const def = HOLE_BY_ID.get(Number(body?.holeId));
   const strokes = Number(body?.strokes);
   const keyframes = validateKeyframes(body?.keyframes);
@@ -527,7 +537,7 @@ async function handlePostRecord(request, env) {
   const ms = keyframes?.at(-1)[0];
   if (
     !SAVE_KEY_PATTERN.test(playerKey) ||
-    !nickname ||
+    !handle ||
     !def ||
     !isMapHole(def.id) ||
     !isValidStrokeCount(strokes) ||
@@ -548,6 +558,7 @@ async function handlePostRecord(request, env) {
     return jsonResponse({ error: 'Invalid record' }, 400);
   }
 
+  const nickname = await nameForScore(env.DB, { handle, playerKey });
   const id = await recordId(playerKey, def.id);
   const before = await env.DB.prepare(
     `SELECT run_id, strokes FROM hole_ghosts
@@ -570,7 +581,6 @@ async function handlePostRecord(request, env) {
       `UPDATE hole_ghosts SET strokes = ?3, points = ?4, duration_ms = ?5, keyframes_json = ?6, created_at = ?7, look = ?8
        WHERE run_id = ?1 AND hole_id = ?2 AND (strokes > ?3 OR (strokes = ?3 AND duration_ms > ?5))`
     ).bind(id, def.id, strokes, points, ms, frames, now, look),
-    env.DB.prepare('UPDATE hole_ghosts SET nickname = ? WHERE run_id = ? AND hole_id = ?').bind(nickname, id, def.id),
   ]);
 
   if (added.meta?.changes || bettered.meta?.changes) await saveMapTotal(env, playerKey, def.map, nickname);
@@ -599,7 +609,7 @@ async function tellRecordLost(env, lost, win) {
   }
 }
 
-// Puts a new name on all of a player's records
+// Puts a player's name on all their records, for pages from before claiming a handle did that
 async function handleRenameRecords(request, env) {
   let body;
   try {
@@ -608,14 +618,15 @@ async function handleRenameRecords(request, env) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
   const playerKey = String(body?.playerKey || '');
-  const nickname = sanitizeNickname(body?.nickname);
+  const handle = sanitizeNickname(body?.nickname);
   const holeIds = (Array.isArray(body?.holeIds) ? body.holeIds : []).map(Number).filter(isMapHole).slice(0, MAX_RECORD_HOLES);
-  if (!SAVE_KEY_PATTERN.test(playerKey) || !nickname) return jsonResponse({ error: 'Invalid name' }, 400);
+  if (!SAVE_KEY_PATTERN.test(playerKey) || !handle) return jsonResponse({ error: 'Invalid name' }, 400);
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
   if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
-  if (holeIds.length > 0) {
+  const nickname = await nameForScore(env.DB, { handle, playerKey });
+  if (holeIds.length > 0 && nickname === handle) {
     const ids = await Promise.all([
       ...holeIds.map((holeId) => recordId(playerKey, holeId)),
       ...[...MAP_IDS].map((mapId) => mapTotalId(playerKey, mapId)),
@@ -670,7 +681,6 @@ async function saveMapTotal(env, playerKey, mapId, nickname) {
         `UPDATE hole_ghosts SET strokes = ?2, points = ?3, duration_ms = ?4, created_at = ?5
          WHERE run_id = ?1 AND hole_id = 0 AND (strokes <> ?2 OR points <> ?3 OR duration_ms <> ?4)`
       ).bind(id, total.strokes, total.under, total.ms, now),
-      env.DB.prepare('UPDATE hole_ghosts SET nickname = ?2 WHERE run_id = ?1 AND hole_id = 0 AND nickname <> ?2').bind(id, nickname),
     ]);
     return total;
   } catch (err) {
@@ -690,8 +700,8 @@ async function handleMapBoard(request, env) {
   }
   const playerKey = String(body?.playerKey || '');
   const mapId = String(body?.mapId || '');
-  const nickname = sanitizeNickname(body?.nickname);
-  if (!SAVE_KEY_PATTERN.test(playerKey) || !MAP_IDS.has(mapId) || !nickname) {
+  const handle = sanitizeNickname(body?.nickname);
+  if (!SAVE_KEY_PATTERN.test(playerKey) || !MAP_IDS.has(mapId) || !handle) {
     return jsonResponse({ error: 'Invalid map' }, 400);
   }
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
@@ -699,6 +709,7 @@ async function handleMapBoard(request, env) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
 
+  const nickname = await nameForScore(env.DB, { handle, playerKey });
   const own = await saveMapTotal(env, playerKey, mapId, nickname);
   const id = await mapTotalId(playerKey, mapId);
   const where = `mode = 'championship' AND daily_date = ? AND hole_id = 0`;
@@ -739,8 +750,8 @@ async function handlePostRun(request, env) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
 
-  const nickname = sanitizeNickname(body?.nickname);
-  if (!nickname) {
+  const handle = sanitizeNickname(body?.nickname);
+  if (!handle) {
     return jsonResponse({ error: 'Nickname must be 3-12 alphanumeric characters' }, 400);
   }
 
@@ -763,7 +774,7 @@ async function handlePostRun(request, env) {
     ? await runIdFromSaveKey(saveKey)
     : crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   const existing = saveKey
-    ? await env.DB.prepare('SELECT mode, daily_date FROM runs WHERE id = ?').bind(runId).first()
+    ? await env.DB.prepare('SELECT mode, daily_date, nickname FROM runs WHERE id = ?').bind(runId).first()
     : null;
   if (existing && existing.mode !== mode) {
     return jsonResponse({ error: 'Round is in another mode' }, 400);
@@ -845,6 +856,9 @@ async function handlePostRun(request, env) {
     return jsonResponse({ error: 'Incomplete hole count for completed run' }, 400);
   }
 
+  // A round keeps the name it started with
+  const nickname =
+    existing?.nickname ?? (await nameForScore(env.DB, { handle, playerKey: keyIn(body?.playerKey), seed: runId }));
   const nowIso = new Date().toISOString();
 
   // On a repeat save, a round only grows, and nothing changes once it has ended
@@ -965,68 +979,51 @@ async function handlePostRun(request, env) {
   });
 }
 
-async function ensureHandlesTable(db) {
-  await db
-    .prepare(
-      `CREATE TABLE IF NOT EXISTS handles (
-         handle_lower TEXT PRIMARY KEY,
-         handle TEXT NOT NULL,
-         player_key TEXT NOT NULL UNIQUE,
-         updated_at TEXT NOT NULL
-       )`
-    )
-    .run();
+// What a player asks about a handle, or null. A handle that's no good comes back as ''
+async function readHandleWish(request) {
+  const body = await request.json().catch(() => null);
+  const playerKey = keyIn(body?.playerKey);
+  return playerKey && { handle: sanitizeNickname(body.nickname) || '', playerKey, oldKey: keyIn(body.oldKey), orNumbered: body.orNumbered === true };
 }
 
-// Reserves a unique player handle (case-insensitive) for this device's playerKey
+const HANDLE_RULES = `Handles have ${HANDLE_MIN} to ${HANDLE_MAX} letters, numbers, spaces, _ or -`;
+const HANDLE_BLOCKED = "That can't be anyone's handle. Pick another one";
+
+// Answers whether a handle is free while it's being typed
+async function handleCheckHandle(request, env) {
+  const wish = await readHandleWish(request);
+  if (!wish?.handle) return jsonResponse({ error: HANDLE_RULES }, 400);
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `handle-check:${ip}`, RATE_LIMIT_MAX_HANDLE_CHECKS))) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+  const standing = await standingOf(env.DB, wish);
+  return jsonResponse({
+    standing,
+    ...(standing === 'blocked' && { error: HANDLE_BLOCKED }),
+    suggestions: standing === 'taken' ? await suggestionsFor(env.DB, wish.handle) : [],
+  });
+}
+
+// Makes a handle the player's own, for as long as their device has its key
 async function handleClaimHandle(request, env) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
-  }
-  const playerKey = String(body?.playerKey || '');
-  const nickname = sanitizeNickname(body?.nickname);
-  if (!SAVE_KEY_PATTERN.test(playerKey) || !nickname) {
-    return jsonResponse({ ok: false, error: 'Handle must be 3–12 letters, numbers, spaces, _ or -.' }, 400);
-  }
+  const wish = await readHandleWish(request);
+  if (!wish?.handle) return jsonResponse({ ok: false, error: HANDLE_RULES }, 400);
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
   if (!(await checkRateLimit(env.DB, `handle:${ip}`, RATE_LIMIT_MAX_HANDLES))) {
     return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
-
-  await ensureHandlesTable(env.DB);
-  const lower = nickname.toLowerCase();
-  const existing = await env.DB.prepare('SELECT player_key FROM handles WHERE handle_lower = ?')
-    .bind(lower)
-    .first();
-  if (existing && existing.player_key !== playerKey) {
-    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
-  }
-
-  const now = new Date().toISOString();
-  try {
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM handles WHERE player_key = ? AND handle_lower <> ?').bind(playerKey, lower),
-      env.DB.prepare(
-        `INSERT INTO handles (handle_lower, handle, player_key, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(handle_lower) DO UPDATE SET handle = excluded.handle, updated_at = excluded.updated_at
-         WHERE handles.player_key = excluded.player_key`
-      ).bind(lower, nickname, playerKey, now),
-    ]);
-  } catch {
-    // Another player may have claimed it concurrently
-  }
-
-  const owner = await env.DB.prepare('SELECT player_key FROM handles WHERE handle_lower = ?')
-    .bind(lower)
-    .first();
-  if (!owner || owner.player_key !== playerKey) {
-    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
-  }
-  return jsonResponse({ ok: true, nickname });
+  const result = await claimHandle(env.DB, wish, {
+    orNumbered: wish.orNumbered,
+    mayAdd: () => checkRateLimit(env.DB, `handle-new:${ip}`, RATE_LIMIT_MAX_NEW_HANDLES),
+  });
+  if (result.handle) return jsonResponse({ ok: true, nickname: result.handle });
+  if (result.tooMany) return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again soon.' }, 429);
+  if (result.blocked) return jsonResponse({ ok: false, error: HANDLE_BLOCKED }, 400);
+  return jsonResponse(
+    { ok: false, taken: true, error: 'That handle is taken', suggestions: await suggestionsFor(env.DB, wish.handle) },
+    409
+  );
 }
 
 export default {
@@ -1041,6 +1038,9 @@ export default {
       try {
         if (request.method === 'POST' && url.pathname === '/api/handles/claim') {
           return await handleClaimHandle(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/handles/check') {
+          return await handleCheckHandle(request, env);
         }
         if (request.method === 'GET' && url.pathname === '/api/daily') {
           return await handleGetDaily(env);

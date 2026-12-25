@@ -620,19 +620,6 @@
   background: rgba(245, 183, 38, 0.38);
 }
 
-.record-name { margin-top: 9px; text-align: left; }
-.record-name label { font-size: 13px; font-weight: 700; }
-.record-name div { display: flex; gap: 8px; margin-top: 5px; }
-.record-name input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 12px;
-  border: 1.5px solid rgba(26, 36, 51, 0.2);
-  border-radius: 12px;
-  background: #fff;
-  text-align: left;
-}
-.record-name .secondary-btn { padding: 8px 18px; }
 
 /* All four columns fit here, so none is left out on a phone */
 .touch .hole-board .lb-table td:nth-child(4),

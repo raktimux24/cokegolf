@@ -89,10 +89,10 @@ export function onLateSave(listener) {
 // save key stays on this device: the server turns it into the round's public ID, so nobody else can
 // add to the round
 export class RoundSaver {
-  constructor({ nickname, mode, dailyDate, beat, look }) {
+  constructor({ nickname, playerKey, mode, dailyDate, beat, look }) {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     this.saveKey = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    this.details = { nickname, mode, dailyDate, beat, look };
+    this.details = { nickname, playerKey, mode, dailyDate, beat, look };
     this.holeResults = [];
     this.endedReason = 'playing';
     this.sentGhosts = new Set();

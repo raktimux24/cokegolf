@@ -7,7 +7,6 @@ import { sound } from './audio.js';
 import { GameUI, calculateHolePoints } from './ui.js';
 import { GhostRecorder, GhostPlayer, holeClock } from './ghosts.js';
 import {
-  claimPlayerHandle,
   fetchChallengeRun,
   fetchDailyChallenge,
   fetchGhostWins,
@@ -16,6 +15,7 @@ import {
   getDailyStreak,
   getLocalPbGhost,
   getStoredNickname,
+  isHandleUnsure,
   isMyGhost,
   markGhostWinsSeen,
   recordDailyPlay,
@@ -23,6 +23,7 @@ import {
   saveLocalPbGhost,
   saveSharedGhost,
   saveStoredNickname,
+  setHandleUnsure,
 } from './api.js';
 import { onLateSave, RoundSaver, sendUnsavedRounds } from './round-saver.js';
 import {
@@ -42,12 +43,13 @@ import { MapPicker } from './map-picker.js';
 import { createScenery } from './scenery/index.js';
 import {
   fetchHoleBoard,
+  checkHandle,
+  claimHandle,
   fetchMapBoard,
   fetchRecords,
   isMyRecord,
   myRecordIds,
   recordText,
-  renameRecords,
   secretKey,
   sendUnsentRecords,
   submitRecord,
@@ -285,13 +287,13 @@ function performReturnToMenu() {
   catchUp();
 }
 
-function requireHandleOnTitle(message, mode = null) {
+function requireHandleOnTitle(message, mode = null, taken = undefined) {
   ui.hideLeaderboard();
   if (gameState !== 'title') {
     performReturnToMenu();
   }
   if (mode) ui.setMode(mode);
-  ui.setHandleError(message || 'Enter a unique handle (3–12 chars) to play');
+  ui.setHandleError(message || 'Enter a unique handle (3–12 chars) to play', taken);
 }
 
 async function ensureUniqueHandle({ mode = null, message = null } = {}) {
@@ -310,13 +312,15 @@ async function ensureUniqueHandle({ mode = null, message = null } = {}) {
   claimingHandle = true;
   ui.setHandleChecking(true);
   try {
-    const res = await claimPlayerHandle(nick, secretKey());
-    if (!res.ok) {
-      requireHandleOnTitle(res.error || 'That handle is already taken. Try another!', mode);
+    const res = await claimHandle(nick);
+    if (res.error) {
+      requireHandleOnTitle(res.error, mode, res);
       return null;
     }
-    const confirmed = saveStoredNickname(res.nickname || nick) || nick;
-    claimedHandle = confirmed;
+    const confirmed = res.nickname || nick;
+    saveStoredNickname(confirmed);
+    setHandleUnsure(res.unsure === true);
+    if (!res.unsure) claimedHandle = confirmed;
     playerNickname = confirmed;
     ui.clearHandleError();
     return confirmed;
@@ -324,6 +328,28 @@ async function ensureUniqueHandle({ mode = null, message = null } = {}) {
     claimingHandle = false;
     ui.setHandleChecking(false);
   }
+}
+
+// Someone who picked a handle without a connection finds out here whether it's theirs. If it isn't they get
+// it with a number, so what they've played can go up
+async function settleHandle() {
+  const nick = getStoredNickname();
+  if (!nick || !isHandleUnsure()) return;
+  const res = await claimHandle(nick, { orNumbered: true });
+  if (!res.nickname || getStoredNickname() !== nick) return; // Later, or they've picked another one meanwhile
+  setHandleUnsure(false);
+  claimedHandle = res.nickname;
+  playerNickname = res.nickname;
+  saveStoredNickname(res.nickname);
+  ui.setHandle(res.nickname);
+  if (res.nickname !== nick) ui.showToast(`“${nick}” was taken, so you're ${res.nickname}. You can change it on the home screen`);
+}
+
+// Sends what was played without a connection, once it's known under which handle
+async function sendWaiting() {
+  await settleHandle();
+  sendUnsavedRounds();
+  sendUnsentRecords();
 }
 
 async function performLeaveToMode(mode) {
@@ -425,7 +451,6 @@ function openMapPicker() {
 function startOnMap(nickname) {
   const holeId = activeChallenge?.mode === 'map' ? activeChallenge.holeId : null;
   playerNickname = nickname;
-  renameRecords(nickname);
   gameMode = 'map';
   holes = allHoles;
   roundSaver = null;
@@ -501,6 +526,7 @@ function startGameSession(mode, nickname) {
   lastRoundSummary = null;
   roundSaver = new RoundSaver({
     nickname: playerNickname,
+    playerKey: secretKey(),
     mode: gameMode,
     dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
     beat: activeChallenge?.holeId ? undefined : rivalGhostId(),
@@ -612,6 +638,7 @@ function prepareHoleShare(hole, holeStrokes, keyframes) {
     ghost: {
       id,
       nickname: playerNickname,
+      playerKey: secretKey(),
       mode: gameMode === 'daily' ? 'daily' : 'championship',
       dailyDate: gameMode === 'daily' ? dailyInfo.date : '',
       holeId: hole.id,
@@ -699,10 +726,8 @@ const uiActions = {
   onOpenHoleBoard(holeId) {
     openHoleBoard(holeId ?? holes[currentHoleIdx].id);
   },
-  // Asked for when someone still called AlpineAce gets near the top of a list
-  onNameForRecords(nickname) {
-    playerNickname = nickname;
-    renameRecords(nickname);
+  onCheckHandle(nickname) {
+    return checkHandle(nickname);
   },
   onNextHole() {
     if (gameMode === 'map') {
@@ -1052,10 +1077,7 @@ async function catchUp() {
   ui.showGhostNews(ghostNews, rivals.size - 1, canRaceBack(ghostNews));
 }
 
-window.addEventListener('online', () => {
-  sendUnsavedRounds();
-  sendUnsentRecords();
-});
+window.addEventListener('online', sendWaiting);
 
 onLateSave((saveKey, res) => {
   if (gameState !== 'scorecard' || roundSaver?.saveKey !== saveKey) return;
@@ -1074,8 +1096,7 @@ document.addEventListener('visibilitychange', () => {
     ui.setChallengeLoading(true);
     setTimeout(() => ui.setChallengeLoading(false), 6000); // Never lock anyone out on a bad connection
   }
-  sendUnsavedRounds();
-  sendUnsentRecords();
+  sendWaiting();
   await loadDailyInfo();
   if (challengeParam) {
     const challenge = await fetchChallengeRun(challengeParam);
