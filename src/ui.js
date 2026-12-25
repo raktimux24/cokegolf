@@ -401,11 +401,11 @@ export class GameUI {
     this.el.streakCount.textContent = String(count);
   }
 
-  setDailyPreview(dailyInfo, allHoles) {
+  setDailyPreview(dailyInfo, allHoles = []) {
     if (!dailyInfo) return;
     const names = (dailyInfo.holeIds || [])
       .map((id) => {
-        const h = allHoles.find((x) => x.id === id);
+        const h = HOLE_BY_ID.get(id) || allHoles.find((x) => x.id === id);
         return h ? (h.number ? `#${h.number} ${h.name}` : h.name) : `#${id}`;
       })
       .join(' • ');

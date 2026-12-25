@@ -8,6 +8,13 @@ const isApple =
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export function setUpInstall() {
+  if (
+    'serviceWorker' in navigator &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
   const button = document.getElementById('btn-install');
   const steps = document.getElementById('install-overlay');
   const close = () => steps.classList.add('hidden');

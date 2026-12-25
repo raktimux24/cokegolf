@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createMountainEnvironment } from './environment.js';
-import { BALL_RADIUS, createCourseHoles } from './holes.js';
+import { BALL_RADIUS, MATS, createCourseHoles } from './holes.js';
 import { GolfPhysics } from './physics.js';
 import { ParticleSystem } from './particles.js';
 import { sound } from './audio.js';
@@ -36,7 +36,7 @@ import {
   downloadScorecardPng,
   shareText,
 } from './share.js';
-import { createDailyHoles, createMapHoles } from './courses/index.js';
+import { loadDailyHoles, loadMapHoles } from './courses/lazy.js';
 import { HoleMap } from './hole-map.js';
 import { progress } from './progress.js';
 import { everyHoleOpen } from './test-version.js';
@@ -162,9 +162,36 @@ const ghostRecorder = new GhostRecorder();
 const celebrations = new Celebrations(scene, particles);
 const ghostPlayer = new GhostPlayer(scene, celebrations);
 const championshipHoles = createCourseHoles();
-const allHoles = [...championshipHoles, ...createDailyHoles()]; // And the maps' own, once they're opened
-const builtMaps = new Set();
+const allHoles = [...championshipHoles]; // Daily & map worlds are lazy-loaded on demand
+const builtMaps = new Map();
+let dailyLoaded = null;
 let holes = [...championshipHoles];
+const SHARED_MATERIALS = new Set(Object.values(MATS));
+
+function disposeHoleMesh(group) {
+  const disposedMats = new Set();
+  group.traverse((part) => {
+    part.geometry?.dispose();
+    const mats = Array.isArray(part.material) ? part.material : part.material ? [part.material] : [];
+    for (const mat of mats) {
+      if (!mat || disposedMats.has(mat) || SHARED_MATERIALS.has(mat) || mat.userData?.shared) continue;
+      disposedMats.add(mat);
+      mat.dispose();
+    }
+  });
+}
+
+function ensureDailyHoles() {
+  if (!dailyLoaded) {
+    dailyLoaded = loadDailyHoles().then((loaded) => {
+      for (const h of loaded) {
+        if (!allHoles.some((x) => x.id === h.id)) allHoles.push(h);
+      }
+      return loaded;
+    });
+  }
+  return dailyLoaded;
+}
 
 // The ball itself comes from the look the player picked
 const ballGroup = new THREE.Group();
@@ -498,19 +525,28 @@ function startOnMap(nickname) {
   openMapPicker();
 }
 
-// Building every map's holes at the start would keep a phone waiting
+// Building every map's holes at the start would keep a phone waiting; each world loads as its own JS chunk
 function buildMap(mapId) {
-  if (builtMaps.has(mapId)) return;
-  builtMaps.add(mapId);
-  allHoles.push(...createMapHoles(mapId));
+  if (!builtMaps.has(mapId)) {
+    builtMaps.set(
+      mapId,
+      loadMapHoles(mapId).then((loaded) => {
+        for (const h of loaded) {
+          if (!allHoles.some((x) => x.id === h.id)) allHoles.push(h);
+        }
+        return loaded;
+      })
+    );
+  }
+  return builtMaps.get(mapId);
 }
 
-function playFromMap(holeId) {
+async function playFromMap(holeId) {
   const resume = holeId === holeMap.resumeId;
   const { map } = HOLE_BY_ID.get(holeId);
   if (map) {
     progress.chooseMap(map); // A friend's hole can be on another map than the open one
-    buildMap(map);
+    await buildMap(map);
   }
   holeMap.hide();
   if (!resume) {
@@ -536,7 +572,7 @@ function mapButtonLabel() {
   return world.from === number ? `Enter ${world.name}` : `Open Hole ${number}`;
 }
 
-function startGameSession(mode, nickname) {
+async function startGameSession(mode, nickname) {
   const validNick = nickname && nickname.length >= 3 ? nickname : null;
   if (!validNick) {
     requireHandleOnTitle('Enter a unique handle (3–12 chars) to play', mode);
@@ -552,6 +588,7 @@ function startGameSession(mode, nickname) {
   gameMode = mode === 'daily' ? 'daily' : 'championship';
   holeMap.hide();
   mapPicker.hide();
+  if (gameMode === 'daily') await ensureDailyHoles();
   holes = buildActiveHoleRoster(gameMode, activeChallenge);
   ui.populateHoleSelect(holes);
 
@@ -909,6 +946,7 @@ const ui = new GameUI(uiActions);
 const mapPicker = new MapPicker({
   onPick(mapId) {
     progress.chooseMap(mapId);
+    buildMap(mapId); // Preload this world's chunk while the player browses its map
     openMap();
   },
   onClose: performReturnToMenu,
@@ -1032,7 +1070,7 @@ function loadHole(index) {
 
   if (activeHoleMesh) {
     scene.remove(activeHoleMesh.group);
-    activeHoleMesh.group.traverse((part) => part.geometry?.dispose()); // Or a long session fills a phone's memory
+    disposeHoleMesh(activeHoleMesh.group);
   }
   activeHoleMesh = hole.buildMesh();
   scenery.dress(activeHoleMesh.group);

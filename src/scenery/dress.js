@@ -56,6 +56,9 @@ function streamBanks({ centerZ, widthZ }, [ground, shade, ledge, foot]) {
 // style: { mats: Map of swapped materials, turf: [light, dark], teeMat, tree, rock, water, glow, foam,
 // banks, ice, onPart }
 export function dressHole(hole, style) {
+  for (const mat of style.mats.values()) {
+    if (mat?.userData) mat.userData.shared = true;
+  }
   const added = [];
   const replaced = [];
 
