@@ -5,9 +5,6 @@ import { MAP_HOLE_DEFS } from '../../src/shared/course-data.js';
 import { whyImpossible } from '../../src/shared/record-check.js';
 import { Robot } from './robot.mjs';
 
-// The robot is blind to the steps between these stones, and gives up
-const TOO_HARD_FOR_A_ROBOT = [511];
-
 // Each hole of a map can be finished, and what was played counts as a record: on a fast screen and a slow one.
 // isOurs picks the holes when a map is spread over files, which run side by side
 export function testMap(mapId, isOurs = () => true) {
@@ -18,7 +15,7 @@ export function testMap(mapId, isOurs = () => true) {
   });
 
   for (const { id, name, par } of defs.filter((h) => isOurs(h.id))) {
-    test(`${mapId}: ${name} (${id})`, { skip: TOO_HARD_FOR_A_ROBOT.includes(id) }, () => {
+    test(`${mapId}: ${name} (${id})`, () => {
       const robot = new Robot(createMapHole(id), id);
       const rounds = [60, 60, 30, 25, 120].map((fps) => robot.play({ fps, maxStrokes: 40 })).filter((r) => r.keyframes);
       assert.ok(rounds.length > 0, 'nobody got the ball in the cup');
