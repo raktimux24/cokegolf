@@ -190,10 +190,11 @@
       <!-- Player Handle -->
       <div class="handle-wrap">
         <div id="handle-row" class="handle-row">
-          <label for="input-nickname" class="handle-label">PLAYER HANDLE</label>
+          <label for="input-nickname" class="handle-label">PLAYER HANDLE <span id="handle-standing" class="handle-standing" role="status"></span></label>
           <input id="input-nickname" class="handle-input" type="text" maxlength="12" minlength="3" placeholder="Enter your handle" spellcheck="false" autocomplete="nickname" required />
         </div>
         <p id="handle-hint" class="handle-hint" role="alert">Choose a unique handle (3–12 chars) to play</p>
+        <div id="handle-ideas" class="handle-ideas"></div>
       </div>
 
       <!-- Ball Look: opens the picker in src/looks -->
@@ -287,13 +288,6 @@
           <button id="btn-hole-records" class="record-all" type="button">See all</button>
         </div>
         <ol id="record-rows" class="record-rows"></ol>
-        <form id="record-name-form" class="record-name hidden">
-          <label for="record-name-input">What name should go up?</label>
-          <div>
-            <input id="record-name-input" class="handle-input" type="text" maxlength="12" minlength="3" placeholder="Your name" spellcheck="false" autocomplete="nickname" />
-            <button class="secondary-btn" type="submit">Save</button>
-          </div>
-        </form>
       </div>
       <div class="hole-share">
         <p id="hole-share-prompt" class="hole-share-prompt">Dare a friend to beat your ghost</p>

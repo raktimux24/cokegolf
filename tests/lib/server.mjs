@@ -12,15 +12,24 @@ export function startServer() {
     isRead: /^\s*SELECT/i.test(sql),
     bind: (...next) => statement(sql, next),
     first: async () => db.prepare(sql).get(...values) ?? null,
+    allNow: () => ({ results: db.prepare(sql).all(...values) }),
+    runNow: () => ({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } }),
     all: async () => ({ results: db.prepare(sql).all(...values) }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } }),
   });
   const DB = {
     prepare: (sql) => statement(sql),
+    // All or nothing, with nothing else in between, as D1 does it
     async batch(statements) {
-      const results = [];
-      for (const s of statements) results.push(await (s.isRead ? s.all() : s.run()));
-      return results;
+      db.exec('BEGIN');
+      try {
+        const results = statements.map((s) => (s.isRead ? s.allNow() : s.runNow()));
+        db.exec('COMMIT');
+        return results;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
   };
 
