@@ -1230,6 +1230,7 @@ function loadHole(index) {
   ghostRecorder.reset();
   ghostPlayer.clear();
   if (!partySession) loadHoleGhosts(hole);
+  else ui.setGhostLegend(null, null);
 
   isAiming = false;
   aimGroup.visible = false;

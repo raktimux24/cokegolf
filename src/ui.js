@@ -595,6 +595,12 @@ export class GameUI {
 
   showToast(message) {
     this.el.toast.textContent = message;
+    if (!this.el.hud.classList.contains('hidden')) {
+      const hudBottom = this.el.hud.getBoundingClientRect().bottom;
+      this.el.toast.style.top = hudBottom > 0 ? `${Math.max(82, Math.ceil(hudBottom + 10))}px` : '';
+    } else {
+      this.el.toast.style.top = '';
+    }
     this.el.toast.classList.remove('hidden');
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
