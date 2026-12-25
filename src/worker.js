@@ -541,6 +541,9 @@ async function handlePostRecord(request, env) {
   if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
+  if (!(await isHandleAvailable(env.DB, playerKey, nickname))) {
+    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
+  }
 
   const impossible = whyImpossible(def.id, strokes, keyframes);
   if (impossible) {
@@ -614,6 +617,9 @@ async function handleRenameRecords(request, env) {
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
   if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+  if (!(await isHandleAvailable(env.DB, playerKey, nickname))) {
+    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
   }
   if (holeIds.length > 0) {
     const ids = await Promise.all([
@@ -742,6 +748,10 @@ async function handlePostRun(request, env) {
   const nickname = sanitizeNickname(body?.nickname);
   if (!nickname) {
     return jsonResponse({ error: 'Nickname must be 3-12 alphanumeric characters' }, 400);
+  }
+  const playerKey = body?.playerKey && SAVE_KEY_PATTERN.test(String(body.playerKey)) ? String(body.playerKey) : '';
+  if (playerKey && !(await isHandleAvailable(env.DB, playerKey, nickname))) {
+    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
   }
 
   const mode = body?.mode === 'daily' ? 'daily' : body?.mode === 'championship' ? 'championship' : null;
@@ -976,6 +986,16 @@ async function ensureHandlesTable(db) {
        )`
     )
     .run();
+}
+
+// True unless another playerKey has explicitly claimed this handle
+async function isHandleAvailable(db, playerKey, nickname) {
+  await ensureHandlesTable(db);
+  const existing = await db
+    .prepare('SELECT player_key FROM handles WHERE handle_lower = ?')
+    .bind(nickname.toLowerCase())
+    .first();
+  return !existing || existing.player_key === playerKey;
 }
 
 // Reserves a unique player handle (case-insensitive) for this device's playerKey

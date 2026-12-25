@@ -4,6 +4,8 @@ import { BALL_RADIUS, createCourseHoles } from './holes.js';
 import { GolfPhysics } from './physics.js';
 import { ParticleSystem } from './particles.js';
 import { sound } from './audio.js';
+import { haptics } from './haptics.js';
+import { traceAimPath } from './aim-preview.js';
 import { GameUI, calculateHolePoints } from './ui.js';
 import { GhostRecorder, GhostPlayer, holeClock } from './ghosts.js';
 import {
@@ -192,6 +194,14 @@ const aimArrow = new THREE.Mesh(
 aimArrow.rotation.x = Math.PI / 2;
 aimGroup.add(aimArrow);
 
+const bounceRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.08, 0.16, 18),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+);
+bounceRing.rotation.x = -Math.PI / 2;
+bounceRing.visible = false;
+aimGroup.add(bounceRing);
+
 const powerRing = new THREE.Mesh(
   new THREE.RingGeometry(BALL_RADIUS + 0.09, BALL_RADIUS + 0.16, 24),
   new THREE.MeshBasicMaterial({ color: 0x2ec27e, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
@@ -341,8 +351,32 @@ async function performLeaveToMode(mode) {
 let camYaw = 0;
 let camPitch = 0.28;
 let camDist = 6.8;
+let overviewMode = false;
+const overviewCenter = new THREE.Vector3(0, 0, 0);
+let overviewHeight = 16;
 const camTarget = new THREE.Vector3();
 const camDesiredPos = new THREE.Vector3();
+
+function setOverviewMode(on) {
+  overviewMode = Boolean(on);
+  ui.setOverviewActive(overviewMode);
+}
+
+function updateOverviewBounds(hole, group) {
+  const box = new THREE.Box3().setFromObject(group);
+  const minX = Math.min(box.min.x, hole.tee.x, hole.cup.x);
+  const maxX = Math.max(box.max.x, hole.tee.x, hole.cup.x);
+  const minZ = Math.min(box.min.z, hole.tee.z, hole.cup.z);
+  const maxZ = Math.max(box.max.z, hole.tee.z, hole.cup.z);
+  const midY = (hole.surfaceAt(hole.tee.x, hole.tee.z).height + hole.surfaceAt(hole.cup.x, hole.cup.z).height) / 2;
+  overviewCenter.set((minX + maxX) / 2, midY, (minZ + maxZ) / 2);
+  const spanX = Math.max(4, maxX - minX + 2.4);
+  const spanZ = Math.max(6, maxZ - minZ + 3.2);
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.55, camera.aspect));
+  const neededY = Math.max(spanZ / (2 * Math.tan(vFov / 2)), spanX / (2 * Math.tan(hFov / 2)));
+  overviewHeight = Math.max(12, Math.min(28, neededY * 1.15));
+}
 
 // Aiming drag state (smooth screen-space slingshot mapped to camera ground basis)
 let isAiming = false;
@@ -723,12 +757,23 @@ const uiActions = {
   },
   onResetBall() {
     if (gameState !== 'playing' || physics.sunk || splashTimer) return;
+    if (gameMode === 'map') {
+      loadHole(currentHoleIdx);
+      ui.showToast('Hole restarted');
+      return;
+    }
     const h = holes[currentHoleIdx];
     physics.placeAt(h, physics.lastSafe.x, physics.lastSafe.z);
     ui.showToast('Ball reset to last lie');
   },
   onResetCam() {
+    setOverviewMode(false);
     alignCameraToCup();
+  },
+  onToggleOverview() {
+    if (gameState !== 'playing') return;
+    if (isAiming) cancelAim();
+    setOverviewMode(!overviewMode);
   },
   onSelectHole(idx) {
     if (idx >= 0 && idx < holes.length) {
@@ -982,6 +1027,8 @@ function loadHole(index) {
   isAiming = false;
   aimGroup.visible = false;
   ui.setPower(0, false);
+  setOverviewMode(false);
+  updateOverviewBounds(hole, activeHoleMesh.group);
 
   alignCameraToCup(true);
   updateHud();
@@ -1119,26 +1166,42 @@ function updateAimVisual() {
     color.lerpColors(new THREE.Color(0xf5b726), new THREE.Color(0xe62635), (aimPower - 0.5) * 2);
   }
 
+  const trace = traceAimPath(hole, physics.pos.x, physics.pos.z, aimDir.x, aimDir.z, lineLen, {
+    ballRadius: BALL_RADIUS,
+    dotCount: AIM_DOTS,
+  });
+
   for (let i = 0; i < AIM_DOTS; i++) {
-    const t = (i + 1) / (AIM_DOTS + 1);
-    const px = physics.pos.x + aimDir.x * lineLen * t;
-    const pz = physics.pos.z + aimDir.z * lineLen * t;
-    const surf = hole.surfaceAt(px, pz);
-    const py = (surf.type === 'water' || surf.type === 'oob' ? physics.pos.y - BALL_RADIUS : surf.height) + 0.08;
+    const p = trace.points[i];
     const dot = aimDots[i];
-    dot.position.set(px, py, pz);
-    const s = 1.15 - t * 0.45;
-    dot.scale.setScalar(s);
+    if (!p) {
+      dot.visible = false;
+      continue;
+    }
+    dot.visible = true;
+    const surf = hole.surfaceAt(p.x, p.z);
+    const py = (surf.type === 'water' || surf.type === 'oob' ? physics.pos.y - BALL_RADIUS : surf.height) + 0.08;
+    dot.position.set(p.x, py, p.z);
+    const s = (p.bounced ? 0.92 : 1.15) - p.t * 0.42;
+    dot.scale.setScalar(Math.max(0.45, s));
     dot.material.color.copy(color);
-    dot.material.opacity = 0.95 - t * 0.35;
+    dot.material.opacity = (p.bounced ? 0.72 : 0.95) - p.t * 0.35;
   }
 
-  const tipX = physics.pos.x + aimDir.x * lineLen;
-  const tipZ = physics.pos.z + aimDir.z * lineLen;
-  const tipSurf = hole.surfaceAt(tipX, tipZ);
+  if (trace.hitPoint) {
+    const hSurf = hole.surfaceAt(trace.hitPoint.x, trace.hitPoint.z);
+    const hy = (hSurf.type === 'water' || hSurf.type === 'oob' ? physics.pos.y - BALL_RADIUS : hSurf.height) + 0.07;
+    bounceRing.visible = true;
+    bounceRing.position.set(trace.hitPoint.x, hy, trace.hitPoint.z);
+    bounceRing.material.color.copy(color);
+  } else {
+    bounceRing.visible = false;
+  }
+
+  const tipSurf = hole.surfaceAt(trace.tip.x, trace.tip.z);
   const tipY = (tipSurf.type === 'water' || tipSurf.type === 'oob' ? physics.pos.y - BALL_RADIUS : tipSurf.height) + 0.09;
-  aimArrow.position.set(tipX, tipY, tipZ);
-  aimArrow.rotation.set(0, Math.atan2(aimDir.x, aimDir.z), 0);
+  aimArrow.position.set(trace.tip.x, tipY, trace.tip.z);
+  aimArrow.rotation.set(0, Math.atan2(trace.endDir.x, trace.endDir.z), 0);
   aimArrow.rotateX(Math.PI / 2);
   aimArrow.material.color.copy(color);
 
@@ -1168,6 +1231,7 @@ function canStartAim() {
 }
 
 function beginAim(x, y, maxDrag) {
+  if (overviewMode) setOverviewMode(false);
   physics.vel.x = 0;
   physics.vel.z = 0;
   physics.moving = false;
@@ -1401,6 +1465,7 @@ function releaseShot() {
     strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
     if (gameMode === 'daily') ui.setStreak(recordDailyPlay(dailyInfo.date).count);
     sound.playPutt(shotPower);
+    haptics.putt(shotPower, sound.muted);
     updateHud();
   }
 }
@@ -1476,6 +1541,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Escape') {
     if (isAiming) cancelAim();
+    if (overviewMode) setOverviewMode(false);
     pendingLeaveTarget = null;
     ui.showConfirmLeave(false);
     ui.hideLeaderboard();
@@ -1487,11 +1553,13 @@ window.addEventListener('keydown', (e) => {
     openLeaderboardModal(gameMode);
   }
   if (e.code === 'KeyR' && gameState === 'playing' && !physics.sunk && !splashTimer) {
-    physics.placeAt(holes[currentHoleIdx], physics.lastSafe.x, physics.lastSafe.z);
-    ui.showToast('Ball reset to last lie');
+    uiActions.onResetBall();
   }
   if (e.code === 'KeyC' && gameState === 'playing') {
-    alignCameraToCup();
+    uiActions.onResetCam();
+  }
+  if (e.code === 'KeyV' && gameState === 'playing') {
+    uiActions.onToggleOverview();
   }
   if (e.code === 'KeyM') {
     const muted = sound.toggleMute();
@@ -1593,18 +1661,24 @@ function animate() {
     // Handle physics events
     if (events.bounced) {
       sound.playBounce(events.bounceSpeed, events.bounceMat);
+      haptics.bounce(events.bounceSpeed, sound.muted);
       if (events.bounceSpeed > 0.8) banked = true;
     }
 
-    if (events.landed) sound.playBounce(events.bounceSpeed, 'wood');
+    if (events.landed) {
+      sound.playBounce(events.bounceSpeed, 'wood');
+      haptics.bounce(events.bounceSpeed, sound.muted);
+    }
     if (events.tunnel) sound.playTunnel(Boolean(physics.tunnel));
 
     if (events.water || events.oob) {
+      haptics.splash(sound.muted);
       loseBall(hole, events.water);
     }
 
     if (events.sunk) {
       sound.playCupDrop(strokes, hole.par);
+      haptics.cupDrop(strokes === 1 || strokes <= hole.par - 1, sound.muted);
       celebrations.play(looks.look.celebration, physics.pos);
       scores[currentHoleIdx] = strokes;
       const recordedFrames = ghostRecorder.finish({
@@ -1656,24 +1730,31 @@ function animate() {
       }, 950);
     }
 
-    // Smooth scenic camera follow (looking slightly ahead of ball so snow-capped peaks & sky shine!)
-    const fwdX = -Math.sin(camYaw);
-    const fwdZ = -Math.cos(camYaw);
-    const desiredTarget = new THREE.Vector3(
-      physics.pos.x + fwdX * 1.8,
-      physics.pos.y + 0.9,
-      physics.pos.z + fwdZ * 1.8
-    );
-    camTarget.lerp(desiredTarget, Math.min(1, dt * 7.5));
-    const horiz = Math.cos(camPitch) * camDist;
-    const vert = Math.sin(camPitch) * camDist;
-    camDesiredPos.set(
-      physics.pos.x + Math.sin(camYaw) * horiz,
-      physics.pos.y + 0.65 + vert,
-      physics.pos.z + Math.cos(camYaw) * horiz
-    );
-    camera.position.lerp(camDesiredPos, Math.min(1, dt * 8.5));
-    camera.lookAt(camTarget);
+    // Smooth scenic camera follow (or top-down hole overview when toggled via V / HUD button)
+    if (overviewMode) {
+      camTarget.lerp(overviewCenter, Math.min(1, dt * 7.5));
+      camDesiredPos.set(overviewCenter.x, overviewCenter.y + overviewHeight, overviewCenter.z + 1.4);
+      camera.position.lerp(camDesiredPos, Math.min(1, dt * 7.5));
+      camera.lookAt(camTarget);
+    } else {
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const desiredTarget = new THREE.Vector3(
+        physics.pos.x + fwdX * 1.8,
+        physics.pos.y + 0.9,
+        physics.pos.z + fwdZ * 1.8
+      );
+      camTarget.lerp(desiredTarget, Math.min(1, dt * 7.5));
+      const horiz = Math.cos(camPitch) * camDist;
+      const vert = Math.sin(camPitch) * camDist;
+      camDesiredPos.set(
+        physics.pos.x + Math.sin(camYaw) * horiz,
+        physics.pos.y + 0.65 + vert,
+        physics.pos.z + Math.cos(camYaw) * horiz
+      );
+      camera.position.lerp(camDesiredPos, Math.min(1, dt * 8.5));
+      camera.lookAt(camTarget);
+    }
 
     // Smoothly fade any windmill tower(s) sitting between the camera and the ball!
     if (activeHoleMesh) {

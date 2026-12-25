@@ -183,6 +183,8 @@ export class GameUI {
       btnGhostNewsPlay: document.getElementById('btn-ghost-news-play'),
       iconSoundOn: document.getElementById('icon-sound-on'),
       iconSoundOff: document.getElementById('icon-sound-off'),
+      btnOverview: document.getElementById('btn-overview'),
+      btnResetBall: document.getElementById('btn-reset-ball'),
     };
 
     this.boardHole = null; // The hole whose list is open in the leaderboard, if any
@@ -228,6 +230,7 @@ export class GameUI {
     document.getElementById('btn-play-again').addEventListener('click', () => this.cb.onPlayAgain());
     document.getElementById('btn-reset-ball').addEventListener('click', () => this.cb.onResetBall());
     document.getElementById('btn-reset-cam').addEventListener('click', () => this.cb.onResetCam());
+    document.getElementById('btn-overview').addEventListener('click', () => this.cb.onToggleOverview());
     this.el.btnRoundShare.addEventListener('click', () => this.cb.onShareRound());
     document.getElementById('btn-hole-share').addEventListener('click', () => this.cb.onShareHole());
     this.el.btnHoleWhatsApp.addEventListener('click', () => this.cb.onWhatsAppHole());
@@ -457,6 +460,11 @@ export class GameUI {
     if (pbLabel) this.el.legendPbText.textContent = pbLabel;
   }
 
+  setOverviewActive(active) {
+    this.el.btnOverview?.classList.toggle('active', active);
+    this.el.btnOverview?.setAttribute('aria-pressed', String(active));
+  }
+
   showPlaying(mode) {
     this.hideCheer();
     this.el.titleOverlay.classList.add('hidden');
@@ -465,6 +473,11 @@ export class GameUI {
     this.el.leaderboardOverlay.classList.add('hidden');
     this.el.hud.classList.remove('hidden');
     this.el.bottomHud.classList.remove('hidden');
+    if (this.el.btnResetBall) {
+      const restartLabel = mode === 'map' ? 'Restart Hole (R)' : 'Reset Ball (R)';
+      this.el.btnResetBall.title = restartLabel;
+      this.el.btnResetBall.setAttribute('aria-label', restartLabel);
+    }
     this.el.modeBadge.classList.toggle('hidden', mode !== 'daily');
     this.el.holeSelect.classList.toggle('hidden', mode === 'map');
     this.el.btnHoleMap.classList.toggle('hidden', mode !== 'map');

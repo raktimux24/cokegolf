@@ -147,8 +147,9 @@
 }
 
 .map-stop.locked .map-stop-disc {
-  background: color-mix(in srgb, var(--sign) 72%, #fff);
-  border-color: color-mix(in srgb, var(--sign) 45%, #fff);
+  background: color-mix(in srgb, var(--sign) 82%, #1a2433);
+  border-color: rgba(255, 252, 245, 0.78);
+  box-shadow: 0 5px 0 rgba(17, 32, 54, 0.38);
   color: #fff;
 }
 

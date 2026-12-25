@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MATS, buildTeeAndCup } from '../holes.js';
+import { MATS, buildTeeAndCup, seatCupOnSurface } from '../holes.js';
 import { HOLE_BY_ID } from '../shared/course-data.js';
 import { Faces, eachTile } from './mesh.js';
 import { distanceToEdge, isInside, offsetLoop } from './outline.js';
@@ -309,7 +309,7 @@ export function makeHole({
       }
       for (const c of circles) if (!c.built) group.add(bumper(c.x, height(c.x, c.z), c.z, c.r));
 
-      const { group: teeAndCup, flagGroup, flagMesh } = buildTeeAndCup(tee, cup, height);
+      const { group: teeAndCup, cupGroup, flagGroup, flagMesh } = buildTeeAndCup(tee, cup, height);
       group.add(teeAndCup);
 
       const stoneMeshes = (slide || []).map((stone, i) => {
@@ -320,6 +320,7 @@ export function makeHole({
       });
 
       const update = decorate?.(group, { heightAt: height });
+      seatCupOnSurface(group, cupGroup, flagGroup, cup, height(cup.x, cup.z));
       return {
         group,
         flagGroup,

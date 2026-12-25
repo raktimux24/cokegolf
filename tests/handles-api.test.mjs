@@ -41,3 +41,24 @@ test('invalid or empty handles are refused', async () => {
   assert.equal((await server.post('/api/handles/claim', { playerKey: playerKey('a'), nickname: 'ab' })).status, 400);
   assert.equal((await server.post('/api/handles/claim', { playerKey: 'bad', nickname: 'ValidName' })).status, 400);
 });
+
+test('renaming records cannot hijack another player\'s claimed handle', async () => {
+  const server = startServer();
+  assert.equal((await server.post('/api/handles/claim', { playerKey: playerKey('a'), nickname: 'Raktim' })).status, 200);
+
+  const hijack = await server.post('/api/records/name', {
+    playerKey: playerKey('b'),
+    nickname: 'raktim',
+    holeIds: [401],
+  });
+  assert.equal(hijack.status, 409);
+  assert.equal(hijack.data.taken, true);
+
+  // Owner renaming their own records succeeds
+  const own = await server.post('/api/records/name', {
+    playerKey: playerKey('a'),
+    nickname: 'Raktim',
+    holeIds: [401],
+  });
+  assert.equal(own.status, 200);
+});

@@ -288,6 +288,12 @@ select {
   transform: translateY(0);
 }
 
+.icon-btn.active {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+
 /* ---------------- Toast ---------------- */
 .toast {
   position: fixed;

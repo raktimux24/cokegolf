@@ -30,8 +30,37 @@ export const MATS = {
   trimOrange: new THREE.MeshStandardMaterial({ color: 0xf2600c, flatShading: true, roughness: 0.45 }),
   creamWhite: new THREE.MeshStandardMaterial({ color: 0xfffaf0, flatShading: true, roughness: 0.6 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8c97a6, flatShading: true, roughness: 0.9 }),
-  cupInterior: new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.9 }),
-  cupRim: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }),
+  cupInterior: new THREE.MeshStandardMaterial({
+    color: 0x090d14,
+    roughness: 1.0,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }),
+  cupRim: new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.25,
+    roughness: 0.25,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  }),
+  cupOutline: new THREE.MeshStandardMaterial({
+    color: 0x1a2433,
+    roughness: 0.65,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }),
+  flag: new THREE.MeshStandardMaterial({
+    color: 0xff5a14,
+    emissive: 0xff4800,
+    emissiveIntensity: 0.2,
+    flatShading: true,
+    roughness: 0.4,
+  }),
   rope: new THREE.MeshStandardMaterial({ color: 0xe6d2a2, flatShading: true, roughness: 0.9 }),
 };
 
@@ -430,7 +459,52 @@ export function buildWindmillStructure(maxX, gateHalfW, pillarHalfD, centerZ, wi
   return { group: wmGroup, rotorPivot, fadeMeshes: fadeMats };
 }
 
-// Build the tee markers and recessed cup + animated flagstick
+const CUP_BEZEL_OUTER = CUP_RADIUS + 0.105;
+const _cupRaycaster = new THREE.Raycaster();
+const _cupDown = new THREE.Vector3(0, -1, 0);
+
+// Raise the cup assembly above any decorative ground sheets (ice, wood, plaid, shell, space rings)
+// or shallow bowl slopes so the cup is never buried or z-fighting with floor textures.
+export function seatCupOnSurface(rootGroup, cupGroup, flagGroup, cup, baseCupY) {
+  rootGroup.updateMatrixWorld(true);
+  const surfaces = [];
+  rootGroup.traverse((o) => {
+    if (!o.isMesh) return;
+    let p = o;
+    while (p) {
+      if (p === cupGroup || p === flagGroup) return;
+      p = p.parent;
+    }
+    surfaces.push(o);
+  });
+
+  let topY = baseCupY;
+  const radii = [0, 0.14, CUP_RADIUS, CUP_BEZEL_OUTER];
+  for (const r of radii) {
+    const steps = r === 0 ? 1 : 8;
+    for (let i = 0; i < steps; i++) {
+      const a = (i * Math.PI * 2) / steps;
+      _cupRaycaster.set(
+        new THREE.Vector3(cup.x + Math.cos(a) * r, baseCupY + 0.08, cup.z + Math.sin(a) * r),
+        _cupDown
+      );
+      const hits = _cupRaycaster.intersectObjects(surfaces, false);
+      for (const hit of hits) {
+        const dy = hit.point.y - baseCupY;
+        if (dy <= 0.065 && dy >= -0.08 && hit.point.y > topY) {
+          topY = hit.point.y;
+          break;
+        }
+      }
+    }
+  }
+
+  cupGroup.position.set(cup.x, topY, cup.z);
+  flagGroup.position.set(cup.x, topY, cup.z);
+  return topY;
+}
+
+// Build the tee markers and high-contrast recessed cup + animated flagstick
 export function buildTeeAndCup(tee, cup, heightFn) {
   const group = new THREE.Group();
 
@@ -451,21 +525,60 @@ export function buildTeeAndCup(tee, cup, heightFn) {
     group.add(marker);
   });
 
-  const cupY = heightFn(cup.x, cup.z);
+  // Sample around the cup footprint so sloped greens never clip the rim
+  let cupY = heightFn(cup.x, cup.z);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const sample = heightFn(cup.x + Math.cos(a) * CUP_BEZEL_OUTER, cup.z + Math.sin(a) * CUP_BEZEL_OUTER);
+    if (sample - cupY <= 0.06 && sample > cupY) cupY = sample;
+  }
+
+  const cupGroup = new THREE.Group();
+  cupGroup.position.set(cup.x, cupY, cup.z);
+
   const cupHole = new THREE.Mesh(
-    new THREE.CylinderGeometry(CUP_RADIUS, CUP_RADIUS, 0.06, 20),
+    new THREE.CylinderGeometry(CUP_RADIUS, CUP_RADIUS, 0.05, 24),
     MATS.cupInterior
   );
-  cupHole.position.set(cup.x, cupY - 0.015, cup.z);
-  group.add(cupHole);
+  cupHole.position.y = -0.017; // Top face sits at seatY + 0.008
+  cupHole.renderOrder = 3;
+  cupHole.userData.kind = 'cup';
+  cupGroup.add(cupHole);
 
+  // Dark outer contrast ring keeps the cup legible on snow, ice, cream, sand, and busy patterns
+  const cupOutline = new THREE.Mesh(
+    new THREE.RingGeometry(CUP_RADIUS + 0.044, CUP_BEZEL_OUTER, 28),
+    MATS.cupOutline
+  );
+  cupOutline.rotation.x = -Math.PI / 2;
+  cupOutline.position.y = 0.009;
+  cupOutline.renderOrder = 3;
+  cupOutline.userData.kind = 'cup';
+  cupGroup.add(cupOutline);
+
+  // Bright luminous inner rim keeps the cup legible on dark space and spooky courses
   const cupRim = new THREE.Mesh(
-    new THREE.RingGeometry(CUP_RADIUS - 0.01, CUP_RADIUS + 0.045, 24),
+    new THREE.RingGeometry(CUP_RADIUS - 0.012, CUP_RADIUS + 0.048, 28),
     MATS.cupRim
   );
   cupRim.rotation.x = -Math.PI / 2;
-  cupRim.position.set(cup.x, cupY + 0.016, cup.z);
-  group.add(cupRim);
+  cupRim.position.y = 0.011;
+  cupRim.renderOrder = 4;
+  cupRim.userData.kind = 'cup';
+  cupGroup.add(cupRim);
+
+  // Subtle 3D raised collar lip so the cup catches light from low tee camera angles
+  const cupLip = new THREE.Mesh(
+    new THREE.TorusGeometry(CUP_RADIUS + 0.012, 0.013, 8, 28),
+    MATS.cupRim
+  );
+  cupLip.rotation.x = Math.PI / 2;
+  cupLip.position.y = 0.013;
+  cupLip.renderOrder = 4;
+  cupLip.userData.kind = 'cup';
+  cupGroup.add(cupLip);
+
+  group.add(cupGroup);
 
   const flagGroup = new THREE.Group();
   flagGroup.position.set(cup.x, cupY, cup.z);
@@ -475,7 +588,7 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   pole.castShadow = true;
   flagGroup.add(pole);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), MATS.trimOrange);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), MATS.flag);
   finial.position.y = 2.38;
   flagGroup.add(finial);
 
@@ -486,13 +599,13 @@ export function buildTeeAndCup(tee, cup, heightFn) {
   flagShape.closePath();
 
   const flagGeo = new THREE.ExtrudeGeometry(flagShape, { depth: 0.02, bevelEnabled: false });
-  const flagMesh = new THREE.Mesh(flagGeo, MATS.trimOrange);
+  const flagMesh = new THREE.Mesh(flagGeo, MATS.flag);
   flagMesh.position.set(0.02, 2.29, -0.01);
   flagMesh.castShadow = true;
   flagGroup.add(flagMesh);
 
   group.add(flagGroup);
-  return { group, flagGroup, flagMesh };
+  return { group, cupGroup, flagGroup, flagMesh };
 }
 
 // ============================================================================
