@@ -7,19 +7,29 @@ const mixOf = (n) => Array.from({ length: MAP_SPOTS }, (_, i) => holeIdsForSpot(
 const parOf = (id) => MAP_HOLE_DEFS.find((h) => h.id === id).par;
 const empty = {
   bests: {}, records: [], reach: { mountain: 1, coast: 1, jungle: 1, spooky: 1, space: 1 }, mix: mixOf(0),
-  look: '', name: '', streak: { count: 0, lastDate: '' }, key: 'a'.repeat(32),
+  look: '', name: '', streak: { count: 0, lastDate: '' }, seenWin: 0, key: 'a'.repeat(32),
 };
 const veteran = {
   bests: { 1: 2, 15: 41, 101: 1, 215: 3, 301: 2, 401: 2, 715: 9 },
   records: [101, 401, 715],
   reach: { mountain: 9, coast: 15, jungle: 4, spooky: 1, space: 15 },
-  mix: mixOf(1), look: 'pumpkin.bats.confetti', name: 'Al_-9 x', streak: { count: 12, lastDate: '2026-12-24' }, key: 'b'.repeat(32),
+  mix: mixOf(1), look: 'pumpkin.bats.confetti', name: 'Al_-9 x', streak: { count: 12, lastDate: '2026-12-24' }, seenWin: 814, key: 'b'.repeat(32),
 };
 
 test('everything comes out as it went in', () => {
   const back = readProgress(`https://game.test/#move=${packProgress(veteran)}`);
   assert.deepEqual(back, { ...veteran, bests: { ...veteran.bests, 15: 35 } }); // 35 strokes and more are all one
   assert.deepEqual(readProgress(packProgress(empty)), empty);
+});
+
+test('a link from before the read news came along still works', () => {
+  const old =
+    '1.1-01_4-02.4-01.19411.101-102-103-104-105-106-107-108-109-110-111-112-113-114-115..Ann.3_2026-12-24.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.zqv68m';
+  const back = readProgress(old);
+  assert.deepEqual(back.bests, { 101: 1, 401: 2 });
+  assert.equal(back.name, 'Ann');
+  assert.equal(back.seenWin, 0);
+  assert.equal(back.key, 'b'.repeat(32));
 });
 
 test('a full game still fits in a small QR code', () => {
@@ -46,6 +56,7 @@ test('the best of both is kept, whichever way it goes', () => {
     assert.equal(merged.key, veteran.key);
     assert.equal(merged.look, veteran.look);
     assert.deepEqual(merged.streak, veteran.streak);
+    assert.equal(merged.seenWin, 814);
     assert.deepEqual([...merged.records].sort(), [101, 401, 402, 715]);
   }
 });

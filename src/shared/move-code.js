@@ -4,14 +4,15 @@ import { lookCode, parseLook } from './looks.js';
 // A player's progress as a short piece of text, small enough for a QR code. It goes in the link after the
 // #, which a browser keeps to itself, so the server never sees it
 //
-// A progress is { bests, records, reach, mix, look, name, streak, key }
+// A progress is { bests, records, reach, mix, look, name, streak, seenWin, key }
 //   bests    hole ID -> fewest strokes
 //   records  IDs of the holes the player has a line on
 //   reach    map ID -> the furthest open spot
 //   mix      the holes on their Mountain
+//   seenWin  the last news of a beaten ghost they were told (see src/api.js)
 //   key      what proves those lines are theirs (see src/records.js)
 
-const VERSION = '1';
+const VERSION = '2'; // The links of version 1 had no seenWin
 const MAP_IDS = [...new Set(MAP_HOLE_DEFS.map((h) => h.map))];
 
 // Hole 104 is the fifth character of row 1. The hundreds keep their places when holes are added
@@ -49,7 +50,7 @@ function checksum(text) {
 
 const escapeText = (text) => encodeURIComponent(text).replaceAll('.', '%2E');
 
-export function packProgress({ bests, records, reach, mix, look, name, streak, key }) {
+export function packProgress({ bests, records, reach, mix, look, name, streak, seenWin, key }) {
   const body = [
     VERSION,
     packHoles(bests),
@@ -59,6 +60,7 @@ export function packProgress({ bests, records, reach, mix, look, name, streak, k
     escapeText(look),
     escapeText(name),
     streak.count > 0 ? `${streak.count}_${streak.lastDate}` : '',
+    seenWin,
     key,
   ].join('.');
   return `${body}.${checksum(body)}`;
@@ -72,8 +74,10 @@ export function readProgress(text) {
   const end = code.lastIndexOf('.');
   if (end < 0 || checksum(code.slice(0, end)) !== code.slice(end + 1)) return null;
   const parts = code.slice(0, end).split('.');
-  if (parts[0] !== VERSION || parts.length !== 9) return null;
-  const [, bestsText, recordsText, reachText, mixText, lookText, nameText, streakText, key] = parts;
+  if (parts[0] === '1') parts.splice(8, 0, '0');
+  else if (parts[0] !== VERSION) return null;
+  if (parts.length !== 10) return null;
+  const [, bestsText, recordsText, reachText, mixText, lookText, nameText, streakText, seenText, key] = parts;
   const bests = readHoles(bestsText);
   const records = readHoles(recordsText);
   const mix = mixText.split('-').map(Number);
@@ -85,6 +89,7 @@ export function readProgress(text) {
   } catch {
     return null;
   }
+  if (!/^\d{1,12}$/.test(seenText)) return null;
   if (!bests || !records || !isMix(mix) || !/^[a-f0-9]{32}$/.test(key) || !/^[A-Za-z0-9 _-]{0,12}$/.test(name)) return null;
   const reach = Object.fromEntries(
     MAP_IDS.map((id, i) => [id, Math.max(1, Math.min(MAP_SPOTS, parseInt(reachText[i], 36) || 1))])
@@ -98,6 +103,7 @@ export function readProgress(text) {
     look,
     name,
     streak: count ? { count: Number(count), lastDate } : { count: 0, lastDate: '' },
+    seenWin: Number(seenText),
     key,
   };
 }
@@ -126,6 +132,7 @@ export function mergeProgress(own, other) {
     look: own.look || other.look,
     name: own.name || other.name,
     streak: newerStreak ? other.streak : own.streak,
+    seenWin: Math.max(own.seenWin, other.seenWin),
     key: own.records.length > other.records.length ? own.key : other.key,
   };
 }

@@ -226,6 +226,10 @@ export function rememberMyGhost(id) {
   writeMyGhosts({ ...mine, ids: [id, ...mine.ids].slice(0, MAX_MY_GHOSTS) });
 }
 
+export function lastSeenGhostWin() {
+  return readMyGhosts().seenWin;
+}
+
 export function markGhostWinsSeen(winId) {
   const mine = readMyGhosts();
   writeMyGhosts({ ...mine, seenWin: Math.max(mine.seenWin, winId) });
