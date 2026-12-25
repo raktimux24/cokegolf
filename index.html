@@ -587,16 +587,25 @@
     </div>
   </div>
 
-  <!-- How an iPhone Puts the Game on the Home Screen -->
+  <!-- Add to Home Screen Modal (shown first on mobile browsers when not installed) -->
   <div id="install-overlay" class="overlay confirm-overlay hidden">
-    <div class="confirm-card" role="dialog" aria-labelledby="install-title">
-      <h3 id="install-title" class="confirm-title">Add to home screen</h3>
-      <ol class="install-steps">
-        <li>Tap the Share button <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.500L12 3l4 3.500M8 10H5.500v11h13V10H16"/></svg> in your browser.</li>
-        <li>Choose <strong>Add to Home Screen</strong>.</li>
-        <li>An iPhone starts that one without your stars. Before you go, tap <strong>Move my progress</strong> and copy the link. Then paste it there in the same place.</li>
+    <div class="confirm-card install-card" role="dialog" aria-labelledby="install-title">
+      <img class="install-app-icon" src="/icon-192.png" alt="Beat My Putt icon" width="64" height="64" />
+      <h3 id="install-title" class="confirm-title">Add to Home Screen</h3>
+      <p class="confirm-desc">Play Beat My Putt full screen with faster loading and one-tap access from your phone.</p>
+      <ol id="install-steps-ios" class="install-steps">
+        <li>Tap the <strong>Share</strong> button <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.500L12 3l4 3.500M8 10H5.500v11h13V10H16"/></svg> in your browser bar.</li>
+        <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+        <li id="install-ios-progress-note">Already have stars? Tap <strong>Move my progress</strong> first to carry them over.</li>
       </ol>
-      <button id="btn-install-close" class="primary-btn" type="button">Got It</button>
+      <ol id="install-steps-android" class="install-steps hidden">
+        <li>Tap the browser menu <strong>⋮</strong> in the corner.</li>
+        <li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+      </ol>
+      <div class="confirm-actions">
+        <button id="btn-install-close" class="secondary-btn" type="button">Not Now</button>
+        <button id="btn-install-now" class="primary-btn hidden" type="button">Add to Home Screen</button>
+      </div>
     </div>
   </div>
 

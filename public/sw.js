@@ -3,7 +3,7 @@
 // - Audio MP3s: cached lazily on first play (never downloaded upfront)
 // - API requests: network-only (never stale-cached)
 
-const SHELL_CACHE = 'beatmyputt-shell-v1';
+const SHELL_CACHE = 'beatmyputt-shell-v2';
 const AUDIO_CACHE = 'beatmyputt-audio-v1';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png'];
 
@@ -45,20 +45,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed Vite assets & icons: cache-first
+  // Hashed Vite assets & icons: cache-first, never caching SPA text/html fallbacks
   if (url.pathname.startsWith('/assets/') || SHELL_URLS.includes(url.pathname)) {
+    const isAsset = url.pathname.startsWith('/assets/');
     event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((res) => {
-            if (res.ok && res.status === 200) {
-              const copy = res.clone();
-              caches.open(SHELL_CACHE).then((c) => c.put(request, copy)).catch(() => {});
-            }
-            return res;
-          })
-      )
+      caches.match(request).then((cached) => {
+        const cachedCt = (cached?.headers.get('content-type') || '').toLowerCase();
+        if (cached && (!isAsset || !cachedCt.includes('text/html'))) return cached;
+        return fetch(request).then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && res.status === 200 && (!isAsset || !ct.includes('text/html'))) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(request, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
     );
     return;
   }
