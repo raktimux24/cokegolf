@@ -147,8 +147,19 @@ class HoleProgress {
     return [...this.maps.values()].reduce((sum, m) => sum + m.starCount, 0);
   }
 
+  // Choices in the look picker that are a map's prize open up once it's complete
+  hasWon({ map }) {
+    return !map || this.maps.get(map).isComplete;
+  }
+
   get completeCount() {
     return [...this.maps.values()].filter((m) => m.isComplete).length;
+  }
+
+  // Writes down what came from another device. The page has to be loaded again after it
+  replace({ bests, reach }) {
+    write(KEY_BESTS, JSON.stringify(bests));
+    for (const [id, map] of this.maps) write(map.key, String(reach[id]));
   }
 
   // Says which hole this opens on the open map, if any, and whether it won the map's last star

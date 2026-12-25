@@ -137,11 +137,76 @@ class RibbonTrail {
   }
 }
 
+const FLAKES = palette(0xffffff, 0xcfeaff);
 const SPARKLES = [palette(0xfff2a8, 0xffc21f), palette(0xffffff, 0xff9d00), palette(0xffffff, 0x59d2ff)];
 const FLAME = palette(0xfff0a0, 0xffc02e, 0xff7a1a, 0xe8380d, 0x5a2a1c);
 
+const SPRAY = [palette(0xffffff, 0x7fe0ff), palette(0xd8fbff, 0x2fb4f0)];
+const GREENS = [palette(0x9be04f, 0x3f9b3a), palette(0xd7e85a, 0x6fae35), palette(0x5fd07a, 0x1f7a45)];
+const NIGHT = [palette(0x3a2160, 0x3a2160), palette(0x6b2fa8, 0x4a1f80)];
+const TAIL = palette(0xffffff, 0xbdf3ff, 0x5aa8ff, 0x7a5cff, 0x3a1f8f);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+// The prizes for complete maps
+const PRIZE_TRAILS = {
+  snowfall: {
+    shape: 'flake', max: 80, spacing: 0.1,
+    drop: (cloud, x, y, z, alpha) =>
+      cloud.add({
+        x: x + spread(0.3), y: y + 0.08 + Math.random() * 0.24, z: z + spread(0.3),
+        vx: spread(0.2), vy: -0.08 - Math.random() * 0.12, vz: spread(0.2),
+        life: 0.9 + Math.random() * 0.6, size: 0.12 + Math.random() * 0.1,
+        colors: FLAKES, alpha, endSize: 0.7,
+      }),
+  },
+  splash: {
+    shape: 'bubble', max: 100, spacing: 0.06,
+    drop: (cloud, x, y, z, alpha) =>
+      cloud.add({
+        x: x + spread(0.16), y: y - 0.03, z: z + spread(0.16),
+        vx: spread(0.7), vy: 0.35 + Math.random() * 0.6, vz: spread(0.7),
+        life: 0.45 + Math.random() * 0.4, size: 0.08 + Math.random() * 0.12,
+        colors: pick(SPRAY), alpha, endSize: 0.8,
+      }),
+  },
+  leaves: {
+    shape: 'leaf', max: 80, spacing: 0.1,
+    drop: (cloud, x, y, z, alpha) =>
+      cloud.add({
+        x: x + spread(0.2), y: y + spread(0.1), z: z + spread(0.2),
+        vx: spread(0.6), vy: 0.2 + Math.random() * 0.35, vz: spread(0.6),
+        life: 0.8 + Math.random() * 0.5, size: 0.13 + Math.random() * 0.1,
+        colors: pick(GREENS), alpha, endSize: 0.7,
+      }),
+  },
+  bats: {
+    shape: 'bat', max: 60, spacing: 0.17,
+    drop: (cloud, x, y, z, alpha) =>
+      cloud.add({
+        x: x + spread(0.16), y: y + 0.05, z: z + spread(0.16),
+        vx: spread(1.1), vy: 0.5 + Math.random() * 0.7, vz: spread(1.1),
+        life: 0.8 + Math.random() * 0.5, size: 0.2 + Math.random() * 0.13,
+        colors: pick(NIGHT), alpha, twinkle: 0.25, endSize: 0.7,
+      }),
+  },
+  comet: {
+    shape: 'glow', max: 170, spacing: 0.03,
+    drop: (cloud, x, y, z, alpha) =>
+      cloud.add({
+        x: x + spread(0.05), y: y + spread(0.05), z: z + spread(0.05),
+        vx: spread(0.1), vy: 0.02, vz: spread(0.1),
+        life: 0.55 + Math.random() * 0.45, size: 0.19 + Math.random() * 0.05,
+        colors: TAIL, alpha: alpha * 0.8, endSize: 0.12,
+      }),
+  },
+};
+
 // Null for no trail. alpha is lower for ghosts
 export function createTrail(scene, id, alpha = 1) {
+  const prize = PRIZE_TRAILS[id];
+  if (prize) {
+    return new ParticleTrail(scene, { ...prize, drop: (cloud, x, y, z) => prize.drop(cloud, x, y, z, alpha) });
+  }
   if (id === 'sparkles') {
     return new ParticleTrail(scene, {
       shape: 'star',

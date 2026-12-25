@@ -1,6 +1,8 @@
 import {
   HOLE_BY_ID,
   HOLE_DEFS,
+  MAP_HOLE_DEFS,
+  MAP_SPOTS,
   MAX_HOLE_STROKES,
   calculateHolePoints,
   getDailySprintHoleIds,
@@ -9,6 +11,8 @@ import {
   isMapHole,
 } from './shared/course-data.js';
 import { lookCode, parseLook } from './shared/looks.js';
+import { getReady, whyImpossible } from './shared/record-check.js';
+import { mapTotalId, publicId, recordId } from './shared/record-ids.js';
 
 const MAX_GHOST_KEYFRAMES = 450;
 const RATE_LIMIT_WINDOW_SEC = 3600;
@@ -19,12 +23,17 @@ const RATE_LIMIT_MAX_SHARES = 90;
 // 'oob' here, and 'oob' is free because leaving the course no longer ends a round
 const UNFINISHED = 'oob';
 const MAX_WATCHED_GHOSTS = 95; // A database query takes at most 100 values
-const MAX_RECORD_HOLES = 95;
+const MAX_RECORD_HOLES = 90;
 const RATE_LIMIT_MAX_RECORDS = 1500;
 // Records on the map's holes live beside the ghosts, with this in place of a day. The index on that table
 // already has them in the right order, and every record can be raced like any other ghost
 const RECORD = 'record';
 const RECORDS_SHOWN = 25;
+// A player's total over a map's 15 holes is stored there too, as hole 0 on the "day" map:<name>
+const mapDay = (mapId) => `map:${mapId}`;
+const MAP_IDS = new Set(MAP_HOLE_DEFS.map((h) => h.map));
+
+getReady();
 const MIN_ROLL_MS = 200; // No hole can be reached sooner
 const SAVE_KEY_PATTERN = /^[a-f0-9]{32}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/;
@@ -240,7 +249,7 @@ async function handleGetChallenge(env, runId) {
 async function getHoleChallenge(env, runId) {
   const ghost = await env.DB.prepare(
     `SELECT nickname, mode, daily_date, hole_id, strokes, points, duration_ms, created_at
-     FROM hole_ghosts WHERE run_id = ? LIMIT 1`
+     FROM hole_ghosts WHERE run_id = ? AND hole_id > 0 LIMIT 1`
   )
     .bind(runId)
     .first();
@@ -425,18 +434,7 @@ function runIdFromSaveKey(saveKey) {
   return publicId(`round:${saveKey}`);
 }
 
-async function publicId(secret) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 // ---------------- Records on the Map ----------------
-// One per player and hole: the ID comes from the secret key on the player's device, so only that device
-// can better it, and playing a hole again never adds a second line to the list
-function recordId(playerKey, holeId) {
-  return publicId(`record:${playerKey}:${holeId}`);
-}
-
 const RECORD_ORDER = 'points DESC, strokes ASC, duration_ms ASC, created_at ASC, id ASC';
 
 // The best records on a hole, how many there are, and where one of them stands
@@ -543,6 +541,12 @@ async function handlePostRecord(request, env) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
 
+  const impossible = whyImpossible(def.id, strokes, keyframes);
+  if (impossible) {
+    console.warn(JSON.stringify({ event: 'record_refused', holeId: def.id, strokes, ms, why: impossible }));
+    return jsonResponse({ error: 'Invalid record' }, 400);
+  }
+
   const id = await recordId(playerKey, def.id);
   const before = await env.DB.prepare(
     `SELECT run_id, strokes FROM hole_ghosts
@@ -568,6 +572,7 @@ async function handlePostRecord(request, env) {
     env.DB.prepare('UPDATE hole_ghosts SET nickname = ? WHERE run_id = ? AND hole_id = ?').bind(nickname, id, def.id),
   ]);
 
+  if (added.meta?.changes || bettered.meta?.changes) await saveMapTotal(env, playerKey, def.map, nickname);
   const board = await recordsOn(env, def.id, id);
   if (board.mine?.rank === 1 && before && before.run_id !== id) {
     await tellRecordLost(env, before, { holeId: def.id, winnerId: id, nickname, score: strokes });
@@ -610,14 +615,117 @@ async function handleRenameRecords(request, env) {
     return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
   }
   if (holeIds.length > 0) {
-    const ids = await Promise.all(holeIds.map((holeId) => recordId(playerKey, holeId)));
+    const ids = await Promise.all([
+      ...holeIds.map((holeId) => recordId(playerKey, holeId)),
+      ...[...MAP_IDS].map((mapId) => mapTotalId(playerKey, mapId)),
+    ]);
     await env.DB.prepare(
-      `UPDATE hole_ghosts SET nickname = ? WHERE daily_date = '${RECORD}' AND run_id IN (${ids.map(() => '?').join(', ')})`
+      `UPDATE hole_ghosts SET nickname = ?
+       WHERE (daily_date = '${RECORD}' OR hole_id = 0) AND run_id IN (${ids.map(() => '?').join(', ')})`
     )
       .bind(nickname, ...ids)
       .run();
   }
   return jsonResponse({ ok: true });
+}
+
+// ---------------- Map Leaderboards ----------------
+// Adds up the player's records on a map: how many of its 15 spots they have one on, and the total once
+// that's all of them. A spot on the Mountain has two holes, and a player with records on both gets the better one
+async function mapTotalOf(env, playerKey, mapId) {
+  const defs = MAP_HOLE_DEFS.filter((h) => h.map === mapId);
+  const ids = await Promise.all(defs.map((h) => recordId(playerKey, h.id)));
+  const { results } = await env.DB.prepare(
+    `SELECT hole_id, strokes, duration_ms FROM hole_ghosts
+     WHERE daily_date = '${RECORD}' AND run_id IN (${ids.map(() => '?').join(', ')})`
+  )
+    .bind(...ids)
+    .all();
+  const spots = new Map();
+  for (const row of results || []) {
+    const { par, spot } = HOLE_BY_ID.get(row.hole_id);
+    const hole = { strokes: row.strokes, under: par - row.strokes, ms: row.duration_ms };
+    const best = spots.get(spot);
+    if (!best || hole.under > best.under || (hole.under === best.under && hole.ms < best.ms)) spots.set(spot, hole);
+  }
+  const sum = (key) => [...spots.values()].reduce((total, hole) => total + hole[key], 0);
+  return { done: spots.size, strokes: sum('strokes'), under: sum('under'), ms: sum('ms') };
+}
+
+// Puts the player's total on the map's list. A problem here never costs them the record they just set
+async function saveMapTotal(env, playerKey, mapId, nickname) {
+  try {
+    const total = await mapTotalOf(env, playerKey, mapId);
+    if (total.done < MAP_SPOTS) return total;
+    const id = await mapTotalId(playerKey, mapId);
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO hole_ghosts (run_id, mode, daily_date, hole_id, nickname, strokes, points, duration_ms, keyframes_json, created_at)
+         SELECT ?1, 'championship', ?2, 0, ?3, ?4, ?5, ?6, '[]', ?7
+         WHERE NOT EXISTS (SELECT 1 FROM hole_ghosts WHERE run_id = ?1 AND hole_id = 0)`
+      ).bind(id, mapDay(mapId), nickname, total.strokes, total.under, total.ms, now),
+      env.DB.prepare(
+        `UPDATE hole_ghosts SET strokes = ?2, points = ?3, duration_ms = ?4, created_at = ?5
+         WHERE run_id = ?1 AND hole_id = 0 AND (strokes <> ?2 OR points <> ?3 OR duration_ms <> ?4)`
+      ).bind(id, total.strokes, total.under, total.ms, now),
+      env.DB.prepare('UPDATE hole_ghosts SET nickname = ?2 WHERE run_id = ?1 AND hole_id = 0 AND nickname <> ?2').bind(id, nickname),
+    ]);
+    return total;
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'map_total_error', message: err?.message }));
+    return null;
+  }
+}
+
+// A map's list. It comes with the player's own place, and catches up a total from before these lists existed.
+// Holes on the Mountain differ from player to player, so it's the strokes under par that count
+async function handleMapBoard(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  }
+  const playerKey = String(body?.playerKey || '');
+  const mapId = String(body?.mapId || '');
+  const nickname = sanitizeNickname(body?.nickname);
+  if (!SAVE_KEY_PATTERN.test(playerKey) || !MAP_IDS.has(mapId) || !nickname) {
+    return jsonResponse({ error: 'Invalid map' }, 400);
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `record:${ip}`, RATE_LIMIT_MAX_RECORDS))) {
+    return jsonResponse({ error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+
+  const own = await saveMapTotal(env, playerKey, mapId, nickname);
+  const id = await mapTotalId(playerKey, mapId);
+  const where = `mode = 'championship' AND daily_date = ? AND hole_id = 0`;
+  const [top, count, mine] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT run_id, nickname, strokes, points, duration_ms FROM hole_ghosts WHERE ${where}
+       ORDER BY points DESC, duration_ms ASC, created_at ASC, id ASC LIMIT ${RECORDS_SHOWN}`
+    ).bind(mapDay(mapId)),
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM hole_ghosts WHERE ${where}`).bind(mapDay(mapId)),
+    env.DB.prepare(
+      `SELECT m.strokes, m.points, m.duration_ms, (
+         SELECT COUNT(*) FROM hole_ghosts
+         WHERE ${where} AND (points > m.points OR (points = m.points AND (duration_ms < m.duration_ms
+           OR (duration_ms = m.duration_ms AND (created_at < m.created_at OR (created_at = m.created_at AND id < m.id))))))
+       ) + 1 AS rank
+       FROM hole_ghosts m WHERE m.run_id = ? AND m.hole_id = 0`
+    ).bind(mapDay(mapId), id),
+  ]);
+  const line = (r) => ({ strokes: r.strokes, under: r.points, ms: r.duration_ms });
+  const me = mine.results?.[0];
+  return jsonResponse({
+    mapId,
+    total: count.results?.[0]?.total || 0,
+    top: (top.results || []).map((r) => ({ id: r.run_id, nickname: r.nickname, ...line(r) })),
+    mine: me ? { id, rank: me.rank, ...line(me) } : null,
+    done: own?.done ?? 0,
+    spots: MAP_SPOTS,
+  });
 }
 
 // Called after every finished hole and at the end of the round. With a save key, each call updates
@@ -889,6 +997,9 @@ export default {
         }
         if (request.method === 'POST' && url.pathname === '/api/records/name') {
           return await handleRenameRecords(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/records/map') {
+          return await handleMapBoard(request, env);
         }
         if (request.method === 'GET' && url.pathname.startsWith('/api/challenge/')) {
           const runId = url.pathname.slice('/api/challenge/'.length);

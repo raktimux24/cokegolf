@@ -5,6 +5,8 @@ import { RIDGES, SUMMITS, TREES } from './scenery/map-land.js';
 import { MAP_PROPS } from './scenery/map-props.js';
 import { MAP_ANIMALS } from './scenery/map-animals.js';
 import { recordText } from './records.js';
+import { prizesOf } from './shared/looks.js';
+import { lookIcon } from './looks/icons.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STEP = 122; // Height between two holes on the path
@@ -41,8 +43,8 @@ export function starRow(count) {
 
 // The full-screen map: a path up the mountain with one stop per hole
 export class HoleMap {
-  constructor({ onPlay, onClose, onOpenBoard, isMine, ballPicture }) {
-    this.cb = { onPlay, onClose, onOpenBoard, isMine, ballPicture };
+  constructor({ onPlay, onClose, onOpenBoard, onOpenMapBoard, onWearPrizes, isMine, ballPicture }) {
+    this.cb = { onPlay, onClose, onOpenBoard, onOpenMapBoard, onWearPrizes, isMine, ballPicture };
     this.records = null; // Hole ID -> its record, once the server has answered
     this.selectedId = null;
     this.ballAt = null; // The hole the ball rests on
@@ -55,6 +57,9 @@ export class HoleMap {
       tally: document.getElementById('map-tally'),
       done: document.getElementById('map-done'),
       doneTitle: document.getElementById('map-done-title'),
+      prizes: document.getElementById('map-done-prizes'),
+      prizeText: document.getElementById('map-done-prize-text'),
+      wear: document.getElementById('btn-map-done-wear'),
       progress: document.getElementById('map-progress'),
       stars: document.getElementById('map-stars'),
       title: document.getElementById('map-hole-title'),
@@ -66,6 +71,14 @@ export class HoleMap {
     };
     document.getElementById('btn-map-done-more').addEventListener('click', () => this.cb.onClose());
     document.getElementById('btn-map-done-stay').addEventListener('click', () => this.el.done.classList.add('hidden'));
+    this.el.wear.addEventListener('click', () => {
+      const [ball, trail] = prizesOf(this.map.id);
+      this.cb.onWearPrizes({ skin: ball.id, trail: trail.id });
+      this.ball.innerHTML = this.cb.ballPicture();
+      this.el.wear.disabled = true;
+      this.el.wear.textContent = 'You wear them now';
+    });
+    document.getElementById('btn-map-board').addEventListener('click', () => this.cb.onOpenMapBoard(this.map));
     document.getElementById('btn-map-close').addEventListener('click', () => this.cb.onClose());
     this.el.play.addEventListener('click', () => {
       this.stopRoll();
@@ -115,6 +128,11 @@ export class HoleMap {
   // All 45 stars are won
   celebrate() {
     this.el.doneTitle.textContent = `${this.map.name} complete!`;
+    const [ball, trail] = prizesOf(this.map.id);
+    this.el.prizes.innerHTML = lookIcon(ball.id) + lookIcon(trail.id);
+    this.el.prizeText.textContent = `The ${ball.name} ball and the ${trail.name} trail are yours. Friends see them on your ghost.`;
+    this.el.wear.disabled = false;
+    this.el.wear.textContent = 'Wear Them';
     this.el.done.classList.remove('hidden');
   }
 

@@ -39,6 +39,7 @@ import { MapPicker } from './map-picker.js';
 import { createScenery } from './scenery/index.js';
 import {
   fetchHoleBoard,
+  fetchMapBoard,
   fetchRecords,
   isMyRecord,
   myRecordIds,
@@ -51,6 +52,8 @@ import { cheerFor } from './cheers.js';
 import { BallLooks } from './looks/ball-looks.js';
 import { Celebrations } from './looks/celebrations.js';
 import { LookPicker } from './looks/look-picker.js';
+import { MoveProgress } from './move.js';
+import { setUpInstall } from './install.js';
 import { lookIcon } from './looks/icons.js';
 import {
   MAX_HOLE_STROKES,
@@ -267,6 +270,7 @@ function performReturnToMenu() {
   ghostPlayer.clear();
   clearActiveChallenge();
   gameState = 'title';
+  sound.setPlace(null);
   showWorld(HOME_WORLD);
   holeMap.hide();
   mapPicker.hide();
@@ -362,6 +366,7 @@ async function refreshMapRecords() {
 
 function openMapPicker() {
   gameState = 'map';
+  sound.setPlace(null);
   ui.hideForMap();
   holeMap.hide();
   mapPicker.show();
@@ -404,6 +409,7 @@ function playFromMap(holeId) {
     scores = [];
     loadHole(holes.findIndex((h) => h.id === holeId));
   }
+  sound.setPlace(worldOf(HOLE_BY_ID.get(holeId)).place);
   gameState = 'playing';
   ui.showPlaying(gameMode);
 }
@@ -428,6 +434,7 @@ function startGameSession(mode, nickname) {
     startOnMap(nickname);
     return;
   }
+  sound.setPlace(null);
   playerNickname = nickname || ui.getValidNickname() || 'AlpineAce';
   gameMode = mode === 'daily' ? 'daily' : 'championship';
   holeMap.hide();
@@ -608,6 +615,11 @@ async function openHoleBoard(holeId) {
   ui.renderHoleBoard(hole, await fetchHoleBoard(holeId));
 }
 
+async function openMapBoard(map) {
+  ui.showMapBoardLoading(map);
+  ui.renderMapBoard(map, await fetchMapBoard(map.id));
+}
+
 async function openLeaderboardModal(mode) {
   lastLbMode = mode === 'daily' ? 'daily' : 'championship';
   ui.showLeaderboardLoading(lastLbMode);
@@ -770,10 +782,18 @@ const mapPicker = new MapPicker({
 const holeMap = new HoleMap({
   onPlay: playFromMap,
   onOpenBoard: openHoleBoard,
+  onOpenMapBoard: openMapBoard,
+  onWearPrizes(prizes) {
+    looks.change(prizes);
+    lookPicker.showPicked();
+  },
   isMine: isMyRecord,
   onClose: openMapPicker,
   ballPicture: () => lookIcon(looks.look.skin),
 });
+
+setUpInstall();
+new MoveProgress({ looks, isTouchDevice, toast: (text) => ui.showToast(text) });
 
 function alignCameraToCup(snapImmediate = false) {
   const hole = holes[currentHoleIdx];

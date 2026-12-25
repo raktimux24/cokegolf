@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MATS } from '../holes.js';
 import { makeHole } from './hole-kit.js';
 import { Faces, sheet } from './mesh.js';
-import { arc, circle, distanceToEdge, isInside, onStem } from './outline.js';
+import { arc, circle, depthsOn, distanceToEdge, isInside, onStem } from './outline.js';
 import { add, barrel, block, paint, pattern, pebble, point, smooth, spike } from './props.js';
 
 // Outer space: planets, rockets and friendly aliens. It's dark out there, so many things glow by themselves
@@ -23,10 +23,13 @@ const mirrored = (half) => [...half, ...half.map(([x, z]) => [-x, z]).reverse()]
 function outlineOf(depth, cell = 0.2) {
   const cuts = new Map();
   const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const [cols, rows] = [49, 75];
+  const field = depthsOn(cols, rows, cell, (n) => ({ x: ((n % cols) - 24) * cell, z: (Math.floor(n / cols) - 38) * cell }), depth);
   for (let i = -24; i < 24; i++) {
     for (let j = -38; j < 36; j++) {
+      const depths = corners.map(([a, b]) => field[(j + b + 38) * cols + i + a + 24]);
+      if (depths.every((d) => d > 0) || depths.every((d) => d <= 0)) continue;
       const around = corners.map(([a, b]) => ({ x: (i + a) * cell, z: (j + b) * cell }));
-      const depths = around.map((p) => depth(p.x, p.z));
       const found = around.flatMap((p, k) => {
         const n = (k + 1) % 4;
         if (depths[k] > 0 === depths[n] > 0) return [];
@@ -68,7 +71,7 @@ function straighten(loop) {
 
 const lane = (a, b, r) => (x, z) => r - distanceToEdge(a, b, x, z);
 const disc = (c, r) => (x, z) => r - Math.hypot(x - c.x, z - c.z);
-const anyOf = (...shapes) => (x, z) => Math.max(...shapes.map((s) => s(x, z)));
+const anyOf = (...shapes) => (x, z) => shapes.reduce((deepest, s) => Math.max(deepest, s(x, z)), -Infinity);
 
 const starLoop = (cx, cz, r, turn = 0, tips = 5, inner = 0.45) =>
   Array.from({ length: tips * 2 }, (_, i) => {
@@ -582,7 +585,7 @@ function createWormhole() {
   const portals = [
     { color: 0x35b8ff, exit: { x: -1.9, z: -5.4, dir: { x: 1, z: -0.04 }, speed: 1.7 } },
     { color: 0xff5470, exit: { x: 0, z: 4.6, dir: { x: 0, z: 1 }, speed: 0.6 } },
-  ].map((p) => ({ x: 0, z: 0, r: 0.42, ...p }));
+  ].map((p) => ({ x: 0, z: 0, r: 0.42, roams: 1.9, ...p })); // roams: how far from here they swing
   const swing = (t) =>
     portals.forEach((p, i) => {
       const a = t * 0.45 + i * Math.PI;
@@ -648,7 +651,11 @@ function createMilkyWay() {
   const arm = (turn, side) => arc(mid.x, mid.z, 4.35 - (1.12 * turn) / 90, 90 - turn + side * 180, 90 - turn + side * 180, 1)[0];
   const arms = [0, 1].map((side) => Array.from({ length: 28 }, (_, i) => arm(i * 7.5, side)));
   const core = 1.45;
-  const along = (line, off) => (x, z) => off - Math.min(...line.slice(1).map((b, i) => distanceToEdge(line[i], b, x, z)));
+  const along = (line, off) => (x, z) => {
+    let nearest = Infinity;
+    for (let i = 1; i < line.length; i++) nearest = Math.min(nearest, distanceToEdge(line[i - 1], line[i], x, z));
+    return off - nearest;
+  };
   const area = outlineOf(anyOf(...arms.map((a) => along(a, 0.83)), disc(mid, core), lane({ x: 0, z: 5.8 }, { x: 0, z: 3.2 }, 1.0)));
   const suns = [[62, 0.22], [118, -0.2]].map(([turn, out]) => {
     const p = arm(turn, 0);
@@ -1183,8 +1190,8 @@ function createAlienInvasion() {
   });
 }
 
-export const createSpaceHoles = () => [
-  createRocketLaunch(), createCrescentMoon(), createSatellite(), createSaturn(), createRoverRoad(),
-  createAsteroidBelt(), createLittleDipper(), createWormhole(), createMilkyWay(), createGravityWell(),
-  createLaserGates(), createSpaceStation(), createCometTail(), createBlackHole(), createAlienInvasion(),
+export const SPACE_HOLES = [
+  createRocketLaunch, createCrescentMoon, createSatellite, createSaturn, createRoverRoad,
+  createAsteroidBelt, createLittleDipper, createWormhole, createMilkyWay, createGravityWell,
+  createLaserGates, createSpaceStation, createCometTail, createBlackHole, createAlienInvasion,
 ];

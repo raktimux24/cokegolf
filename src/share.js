@@ -66,7 +66,7 @@ export async function shareText(text, useShareSheet) {
   return (await copyText(text)) ? 'copied' : 'failed';
 }
 
-async function copyText(text) {
+export async function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     try {
       await navigator.clipboard.writeText(text);

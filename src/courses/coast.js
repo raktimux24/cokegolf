@@ -1206,20 +1206,20 @@ function createKraken() {
   });
 }
 
-export const createCoastHoles = () => [
-  createSandcastle(),
-  createFlipFlop(),
-  createBeachBall(),
-  createCrabWalk(),
-  createSeashell(),
-  createStarfish(),
-  createTurtleIsland(),
-  createTidePools(),
-  createOctopus(),
-  createSubmarine(),
-  createSurfsUp(),
-  createLighthouse(),
-  createMessageInABottle(),
-  createShipwreck(),
-  createKraken(),
+export const COAST_HOLES = [
+  createSandcastle,
+  createFlipFlop,
+  createBeachBall,
+  createCrabWalk,
+  createSeashell,
+  createStarfish,
+  createTurtleIsland,
+  createTidePools,
+  createOctopus,
+  createSubmarine,
+  createSurfsUp,
+  createLighthouse,
+  createMessageInABottle,
+  createShipwreck,
+  createKraken,
 ];

@@ -1,5 +1,7 @@
 import { MAPS } from './worlds.js';
 import { progress } from './progress.js';
+import { prizesOf } from './shared/looks.js';
+import { lookIcon } from './looks/icons.js';
 import { MAP_ANIMALS } from './scenery/map-animals.js';
 import { MAP_PROPS } from './scenery/map-props.js';
 import { RIDGES } from './scenery/map-land.js';
@@ -83,10 +85,15 @@ export class MapPicker {
       '<span class="map-card-foot"><span class="map-card-text"><strong></strong><span></span></span>' +
       '<span class="map-card-stars"><i class="star on"></i><b></b></span></span>' +
       '<span class="map-card-bar"><i></i></span>' +
+      `<span class="map-card-prize${isComplete ? ' won' : ''}">${prizesOf(map.id).map((prize) => lookIcon(prize.id)).join('')}<span></span></span>` +
       (isComplete ? '<span class="map-card-done">Complete</span>' : '');
     card.querySelector('.map-card-text strong').textContent = map.name;
     card.querySelector('.map-card-text span').textContent = `${finishedCount} of ${path.length} holes`;
     card.querySelector('.map-card-stars b').textContent = `${starCount} / ${starTotal}`;
+    const [ball, trail] = prizesOf(map.id);
+    card.querySelector('.map-card-prize span').textContent = isComplete
+      ? `You won the ${ball.name} ball and ${trail.name} trail`
+      : `Win all ${starTotal} for the ${ball.name} ball and ${trail.name} trail`;
     card.querySelector('.map-card-bar i').style.width = `${(starCount / starTotal) * 100}%`;
     card.setAttribute(
       'aria-label',

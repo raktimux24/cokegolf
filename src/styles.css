@@ -297,7 +297,7 @@ select {
   padding: 10px 20px;
   border-radius: 999px;
   box-shadow: var(--shadow-sm);
-  z-index: 30;
+  z-index: 60;
   pointer-events: none;
   animation: toastPop 0.25s ease;
 }
@@ -836,6 +836,109 @@ select {
   margin-top: 16px;
   display: flex;
   justify-content: center;
+}
+
+.title-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-top: 8px;
+}
+
+.title-links button {
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---------------- Progress to Another Device ---------------- */
+.move-card {
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.move-card .confirm-desc {
+  margin-bottom: 14px;
+}
+
+.move-code svg {
+  display: block;
+  width: min(230px, 38vh);
+  margin: 0 auto 14px;
+  border-radius: 14px;
+}
+
+.move-warning {
+  margin: 12px 0 16px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.move-paste {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(26, 36, 51, 0.06);
+  text-align: left;
+}
+
+.move-paste label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.move-paste div {
+  display: flex;
+  gap: 8px;
+}
+
+.move-paste .handle-input {
+  text-align: left;
+}
+
+.move-paste .secondary-btn {
+  padding: 8px 16px;
+}
+
+.move-error {
+  color: #b3261e;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.move-error:not(:empty) {
+  margin-top: 8px;
+}
+
+.install-steps {
+  margin: 0 0 20px;
+  padding-left: 22px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.install-steps li {
+  margin-bottom: 8px;
+}
+
+.install-steps svg {
+  width: 20px;
+  height: 20px;
+  vertical-align: -4px;
 }
 
 /* ---------------- Confirm Leave Modal ---------------- */

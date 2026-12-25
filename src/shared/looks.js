@@ -1,5 +1,6 @@
 // What a player's ball looks like. Looks only: nothing here may change how the ball rolls or its size.
-// The first choice in each list is what everyone had before looks existed
+// The first choice in each list is what everyone had before looks existed. One with a `map` is the prize for
+// winning all the stars on that map
 
 export const SKINS = [
   { id: 'classic', name: 'Classic' },
@@ -8,6 +9,11 @@ export const SKINS = [
   { id: 'orb', name: 'Glow Orb' },
   { id: 'disco', name: 'Disco' },
   { id: 'beach', name: 'Beach Ball' },
+  { id: 'snowball', name: 'Snowball', map: 'mountain' },
+  { id: 'pearl', name: 'Pearl', map: 'coast' },
+  { id: 'tiger', name: 'Tiger', map: 'jungle' },
+  { id: 'pumpkin', name: 'Pumpkin', map: 'spooky' },
+  { id: 'galaxy', name: 'Galaxy', map: 'space' },
 ];
 
 export const TRAILS = [
@@ -15,6 +21,11 @@ export const TRAILS = [
   { id: 'sparkles', name: 'Sparkles' },
   { id: 'fire', name: 'Fire' },
   { id: 'rainbow', name: 'Rainbow' },
+  { id: 'snowfall', name: 'Snowfall', map: 'mountain' },
+  { id: 'splash', name: 'Sea Spray', map: 'coast' },
+  { id: 'leaves', name: 'Leaves', map: 'jungle' },
+  { id: 'bats', name: 'Bats', map: 'spooky' },
+  { id: 'comet', name: 'Comet', map: 'space' },
 ];
 
 export const CELEBRATIONS = [
@@ -22,6 +33,11 @@ export const CELEBRATIONS = [
   { id: 'fireworks', name: 'Fireworks' },
   { id: 'bubbles', name: 'Bubbles' },
 ];
+
+// The ball and the trail a map is worth
+export function prizesOf(mapId) {
+  return [SKINS, TRAILS].map((list) => list.find((item) => item.map === mapId));
+}
 
 function known(list, id) {
   return list.some((item) => item.id === id) ? id : list[0].id;

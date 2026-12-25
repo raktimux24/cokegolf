@@ -1,3 +1,5 @@
+import { Ambience } from './ambience.js';
+
 // Procedural Web Audio sound engine + background music player for Beat My Putt
 const BGM_TRACKS = [
   { title: 'Beyond The Zenith', src: '/audio/beyond_the_zenith.mp3' },
@@ -12,6 +14,7 @@ class SoundEngine {
     this.lastTrackIdx = -1;
     this.currentTrack = null;
     this.bgmVolume = 0.28;
+    this.place = null;
   }
 
   init() {
@@ -24,6 +27,14 @@ class SoundEngine {
     if (this.ctx && this.ctx.state !== 'running') {
       this.ctx.resume();
     }
+  }
+
+  // The sounds of a place on the map (see ambience.js). null for a round, or the title screen
+  setPlace(place) {
+    this.place = place;
+    if (this.muted || !this.ctx) return;
+    this.ambience ||= new Ambience(this.ctx);
+    this.ambience.show(place);
   }
 
   // Pick a background score for each new game (random on first game, then alternates/varies cleanly)
@@ -60,10 +71,16 @@ class SoundEngine {
       this.bgmAudio.muted = this.muted;
       this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
     }
+    if (this.muted) this.ambience?.show(null);
+    else this.setPlace(this.place);
     return this.muted;
   }
 
   setBackgrounded(hidden) {
+    if (this.ambience?.scene) {
+      if (hidden) this.ctx.suspend();
+      else this.ctx.resume();
+    }
     if (!this.bgmAudio) return;
     if (hidden) {
       this.bgmAudio.pause();

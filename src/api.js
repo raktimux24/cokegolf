@@ -24,6 +24,15 @@ export function getStoredNickname() {
   return 'AlpineAce';
 }
 
+// False for a player who never typed one
+export function hasOwnNickname() {
+  try {
+    return (localStorage.getItem(KEY_NICKNAME) || '').trim().length >= 3;
+  } catch {
+    return false;
+  }
+}
+
 export function saveStoredNickname(name) {
   const clean = sanitizeHandleClient(name);
   if (clean.length >= 3) {
@@ -67,13 +76,16 @@ export function recordDailyPlay(utcDate = getUtcDateString()) {
   } else if (cur.lastDate === yesterday) {
     nextCount = cur.count + 1;
   }
-  const next = { count: nextCount, lastDate: utcDate };
+  saveStreak({ count: nextCount, lastDate: utcDate });
+  return { count: nextCount, completedToday: true, lastDate: utcDate };
+}
+
+export function saveStreak({ count, lastDate }) {
   try {
-    localStorage.setItem(KEY_STREAK, JSON.stringify(next));
+    localStorage.setItem(KEY_STREAK, JSON.stringify({ count, lastDate }));
   } catch {
     // ignore
   }
-  return { count: nextCount, completedToday: true, lastDate: utcDate };
 }
 
 // Hole 12's bridges and tee moved, so a ghost that starts at the old tee would now roll over open water.

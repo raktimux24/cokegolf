@@ -20,7 +20,11 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#f2600c" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="apple-touch-icon" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Beat My Putt" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -239,6 +243,10 @@
           <span>Leaderboard</span>
         </button>
       </div>
+      <div class="title-links">
+        <button id="btn-move" type="button">Move my progress</button>
+        <button id="btn-install" class="hidden" type="button">Add to home screen</button>
+      </div>
     </div>
   </div>
 
@@ -341,6 +349,16 @@
         <span class="map-tally-text"><strong id="map-name"></strong><span id="map-progress"></span></span>
         <span class="map-tally-stars"><i class="star on"></i><span id="map-stars"></span></span>
       </div>
+      <button id="btn-map-board" class="icon-btn" type="button" title="Map leaderboard" aria-label="Map leaderboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+          <path d="M4 22h16"/>
+          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+        </svg>
+      </button>
     </div>
     <div class="map-panel">
       <div class="map-panel-text">
@@ -356,6 +374,11 @@
         <div class="map-done-stars" aria-hidden="true"><i class="star on"></i><i class="star on"></i><i class="star on"></i></div>
         <h3 id="map-done-title" class="confirm-title"></h3>
         <p class="confirm-desc">You won all 45 stars.</p>
+        <div class="map-done-prize">
+          <div id="map-done-prizes" class="map-done-prizes" aria-hidden="true"></div>
+          <p id="map-done-prize-text"></p>
+          <button id="btn-map-done-wear" class="secondary-btn" type="button">Wear Them</button>
+        </div>
         <div class="confirm-actions">
           <button id="btn-map-done-stay" class="secondary-btn" type="button">Stay Here</button>
           <button id="btn-map-done-more" class="primary-btn" type="button">Other Maps</button>
@@ -497,6 +520,50 @@
         <button id="btn-ghost-news-close" class="secondary-btn" type="button">Later</button>
         <button id="btn-ghost-news-play" class="primary-btn" type="button">Win It Back</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Progress to Another Device -->
+  <div id="move-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card move-card" role="dialog" aria-labelledby="move-title">
+      <h3 id="move-title" class="confirm-title">Move my progress</h3>
+      <p class="confirm-desc">Scan this with your other phone, or send yourself the link. Your stars, records and look come along.</p>
+      <div id="move-code" class="move-code"></div>
+      <button id="btn-move-link" class="primary-btn" type="button"><span class="hint-touch">Send me the link</span><span class="hint-mouse">Copy link</span></button>
+      <p class="move-warning">It's only for you. Anyone with this link can set records as you.</p>
+      <form id="move-paste-form" class="move-paste">
+        <label for="move-paste">Have a link from your other device?</label>
+        <div>
+          <input id="move-paste" class="handle-input" type="text" placeholder="Paste it here" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button class="secondary-btn" type="submit">Add</button>
+        </div>
+        <p id="move-error" class="move-error" role="alert"></p>
+      </form>
+      <button id="btn-move-close" class="secondary-btn" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="move-in-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card" role="dialog" aria-labelledby="move-in-title">
+      <h3 id="move-in-title" class="confirm-title">Add progress from your other device?</h3>
+      <p id="move-in-text" class="confirm-desc"></p>
+      <div class="confirm-actions">
+        <button id="btn-move-in-no" class="secondary-btn" type="button">Not Now</button>
+        <button id="btn-move-in-yes" class="primary-btn" type="button">Add It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- How an iPhone Puts the Game on the Home Screen -->
+  <div id="install-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card" role="dialog" aria-labelledby="install-title">
+      <h3 id="install-title" class="confirm-title">Add to home screen</h3>
+      <ol class="install-steps">
+        <li>Tap the Share button <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.500L12 3l4 3.500M8 10H5.500v11h13V10H16"/></svg> in your browser.</li>
+        <li>Choose <strong>Add to Home Screen</strong>.</li>
+        <li>An iPhone starts that one without your stars. Before you go, tap <strong>Move my progress</strong> and copy the link. Then paste it there in the same place.</li>
+      </ol>
+      <button id="btn-install-close" class="primary-btn" type="button">Got It</button>
     </div>
   </div>
 

@@ -1,4 +1,5 @@
 import { getStoredNickname } from './api.js';
+import { recordId } from './shared/record-ids.js';
 
 const KEY_RECORDS = 'beatmyputt_records_v1';
 
@@ -93,7 +94,7 @@ export async function sendUnsentRecords() {
 
 // A new name goes on every record the player already has
 export async function renameRecords(nickname) {
-  const holeIds = Object.keys(state.ids).map(Number);
+  const holeIds = recordHoleIds();
   if (holeIds.length === 0 || nickname === state.name) return;
   try {
     const { status } = await post('/api/records/name', { nickname, holeIds });
@@ -119,6 +120,34 @@ async function get(query) {
 export async function fetchRecords(holeIds) {
   const data = await get({ holes: holeIds.join(',') });
   return data && new Map(data.records.map((r) => [r.holeId, r]));
+}
+
+// A map's list, by total strokes over its 15 holes. Null when the server can't be reached
+export async function fetchMapBoard(mapId) {
+  try {
+    const { status, data } = await post('/api/records/map', { mapId, nickname: getStoredNickname() });
+    return status === 200 ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordHoleIds() {
+  return Object.keys(state.ids).map(Number);
+}
+
+export function secretKey() {
+  return state.key;
+}
+
+// Takes over the key from the player's other device, so records set on either one go on the same line
+export async function adoptKey(key, holeIds) {
+  const ids = await Promise.all(holeIds.map((holeId) => recordId(key, holeId)));
+  state.key = key;
+  holeIds.forEach((holeId, i) => {
+    state.ids[holeId] = ids[i];
+  });
+  save();
 }
 
 // One hole's list, with the record's ghost if it's going to be raced

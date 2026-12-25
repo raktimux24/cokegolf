@@ -21,12 +21,16 @@ function drawMapPath() {
     const pool = holeIdsForSpot('mountain', i + 1);
     return pool.includes(saved[i]) ? saved[i] : pool[Math.floor(Math.random() * pool.length)];
   });
+  saveMix(path);
+  return path;
+}
+
+export function saveMix(path) {
   try {
     localStorage.setItem(KEY_MIX, JSON.stringify(path));
   } catch {
     // ignore: the map still works until the page is closed
   }
-  return path;
 }
 
 // The other maps are the same for everyone
