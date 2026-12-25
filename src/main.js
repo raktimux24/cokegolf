@@ -6,6 +6,9 @@ import { ParticleSystem } from './particles.js';
 import { sound } from './audio.js';
 import { haptics } from './haptics.js';
 import { traceAimPath } from './aim-preview.js';
+import { playerStats } from './stats.js';
+import { PartySession } from './party.js';
+import { ClubController, PartyMarkers, PartyUI, StatsModal } from './social-ui.js';
 import { GameUI, calculateHolePoints } from './ui.js';
 import { GhostRecorder, GhostPlayer, holeClock } from './ghosts.js';
 import {
@@ -279,6 +282,11 @@ let openedHoleId = null; // The hole on the map that finishing this one has open
 let completedMap = false; // Finishing this hole has won the last star on its map
 let banked = false; // The last shot has hit a wall on its way
 let holeShare = null; // The ghost of the hole just finished, ready to share
+let partySession = null;
+let partyShotActive = false;
+let partyTurnTimer = null;
+let partyCourseChoice = null;
+let activeBoardContext = { kind: 'leaderboard', mode: 'championship', map: null };
 
 function hasFinishedHole() {
   return scores.some((s) => typeof s === 'number');
@@ -300,9 +308,20 @@ function clearActiveChallenge() {
   }
 }
 
+function clearPartyState() {
+  clearTimeout(partyTurnTimer);
+  partyTurnTimer = null;
+  partySession = null;
+  partyShotActive = false;
+  partyMarkers.clear();
+  partyUI.showTurnHud(null);
+  partyUI.closeScore();
+}
+
 function performReturnToMenu() {
   pendingLeaveTarget = null;
   clearSplash();
+  clearPartyState();
   cancelAim();
   pendingTouchAim = null;
   isOrbiting = false;
@@ -319,7 +338,7 @@ function performReturnToMenu() {
   showWorld(HOME_WORLD);
   holeMap.hide();
   mapPicker.hide();
-  ui.setMode(gameMode);
+  ui.setMode(gameMode === 'party' ? 'map' : gameMode);
   ui.showTitle();
   catchUp();
 }
@@ -578,6 +597,7 @@ async function startGameSession(mode, nickname) {
     requireHandleOnTitle('Enter a unique handle (3–12 chars) to play', mode);
     return;
   }
+  clearPartyState();
   lookPicker.close();
   if (mode === 'map') {
     startOnMap(validNick);
@@ -615,6 +635,7 @@ async function startGameSession(mode, nickname) {
 async function finishRoundAndSubmit(failedHoleIdx = -1) {
   gameState = 'scorecard';
   const summary = ui.showScorecard(holes, scores, gameMode, failedHoleIdx);
+  playerStats.recordRound({ mode: gameMode, totalPoints: summary.totalPoints, completed: failedHoleIdx === -1 });
 
   lastRoundSummary = {
     nickname: playerNickname,
@@ -670,6 +691,15 @@ function loseBall(hole, inWater) {
   }
   cancelAim();
   ballGroup.visible = false;
+  if (partySession) {
+    partyShotActive = false;
+    ui.showToast(inWater ? `${partySession.activePlayer.name}: Splash! +1 stroke` : `${partySession.activePlayer.name}: Off course! +1 stroke`);
+    splashTimer = setTimeout(() => {
+      splashTimer = null;
+      handlePartyTurnResult(partySession.completeSplash());
+    }, SPLASH_PAUSE_MS);
+    return;
+  }
   if (inWater && gameMode === 'daily') {
     ui.showToast('Splash! Round over');
     splashTimer = setTimeout(() => {
@@ -763,20 +793,34 @@ async function saveRecord(hole, holeStrokes, keyframes) {
 
 async function openHoleBoard(holeId) {
   const hole = HOLE_BY_ID.get(holeId);
+  clubCtrl.setVisible(false);
   ui.showHoleBoardLoading(hole);
   ui.renderHoleBoard(hole, await fetchHoleBoard(holeId));
 }
 
 async function openMapBoard(map) {
+  activeBoardContext = { kind: 'map', map };
+  clubCtrl.setVisible(true);
   ui.showMapBoardLoading(map);
-  ui.renderMapBoard(map, await fetchMapBoard(map.id));
+  ui.renderMapBoard(map, await fetchMapBoard(map.id, clubCtrl.activeCode));
 }
 
 async function openLeaderboardModal(mode) {
   lastLbMode = mode === 'daily' ? 'daily' : 'championship';
+  activeBoardContext = { kind: 'leaderboard', mode: lastLbMode, map: null };
+  clubCtrl.setVisible(true);
   ui.showLeaderboardLoading(lastLbMode);
-  const data = await fetchLeaderboard(lastLbMode, dailyInfo.date);
+  const data = await fetchLeaderboard(lastLbMode, dailyInfo.date, clubCtrl.activeCode);
   ui.renderLeaderboard(lastLbMode, data);
+}
+
+function refreshActiveBoard() {
+  if (ui.el.leaderboardOverlay.classList.contains('hidden')) return;
+  if (activeBoardContext.kind === 'map' && activeBoardContext.map) {
+    openMapBoard(activeBoardContext.map);
+  } else {
+    openLeaderboardModal(activeBoardContext.mode || lastLbMode);
+  }
 }
 
 // ---------------- UI Controller ----------------
@@ -943,6 +987,106 @@ const uiActions = {
 };
 const ui = new GameUI(uiActions);
 
+new StatsModal({ looks });
+const partyMarkers = new PartyMarkers(scene);
+const partyUI = new PartyUI({
+  onStartParty: startPartySession,
+  onNextHole: onPartyNextHole,
+  onHome: performReturnToMenu,
+});
+const clubCtrl = new ClubController({
+  onScopeChange: refreshActiveBoard,
+  toast: (msg) => ui.showToast(msg),
+  isTouchDevice,
+});
+
+async function startPartySession({ names, course }) {
+  sound.init();
+  clearPartyState();
+  lookPicker.close();
+  holeMap.hide();
+  mapPicker.hide();
+  clearActiveChallenge();
+  partyCourseChoice = { names, course };
+
+  let roster = [...championshipHoles];
+  if (course === 'daily') {
+    await ensureDailyHoles();
+    roster = buildActiveHoleRoster('daily', null);
+  } else if (course.startsWith('map:')) {
+    const mapId = course.slice(4);
+    await buildMap(mapId);
+    const ids = progress.maps.get(mapId)?.path || [];
+    roster = ids.map((id) => allHoles.find((h) => h.id === id)).filter(Boolean);
+    if (roster.length === 0) roster = [...championshipHoles];
+  }
+
+  gameMode = 'party';
+  holes = roster;
+  scores = [];
+  roundSaver = null;
+  partySession = new PartySession({ names, holes: roster });
+  ui.populateHoleSelect(holes);
+  const track = sound.startNewGameMusic();
+  loadHole(0);
+  gameState = 'playing';
+  ui.showPlaying('championship');
+  applyPartyTurn(true);
+  if (track) ui.showToast(`♪ ${track.title} • ${partySession.activePlayer.name} tees off!`);
+}
+
+function applyPartyTurn(silent = false) {
+  if (!partySession) return;
+  const hole = partySession.currentHole;
+  const p = partySession.activePlayer;
+  strokes = p.strokes;
+  physics.placeAt(hole, p.pos.x, p.pos.z);
+  if (p.hasShot) physics.stalled = true;
+  ballGroup.visible = true;
+  ballGroup.position.set(physics.pos.x, physics.pos.y, physics.pos.z);
+  partyMarkers.sync(partySession.waitingMarkers(), hole);
+  partyUI.showTurnHud(p);
+  alignCameraToCup(false);
+  updateHud();
+  if (!silent) ui.showToast(`Pass to ${p.name}!`);
+}
+
+function handlePartyTurnResult(res) {
+  if (!partySession || !res) return;
+  if (res.kind === 'nextTurn') {
+    applyPartyTurn();
+    return;
+  }
+  partyMarkers.clear();
+  partyUI.showTurnHud(null);
+  if (res.kind === 'holeComplete') {
+    gameState = 'holeComplete';
+    partyUI.showStandings({ holeLabel: partySession.currentHole.name, standings: res.standings, isFinal: false });
+    return;
+  }
+  if (res.kind === 'roundComplete') {
+    gameState = 'scorecard';
+    partyUI.showStandings({ holeLabel: partySession.currentHole.name, standings: res.standings, isFinal: true });
+  }
+}
+
+function onPartyNextHole() {
+  if (!partySession) {
+    if (partyCourseChoice) startPartySession(partyCourseChoice);
+    return;
+  }
+  if (partySession.finished) {
+    startPartySession(partyCourseChoice);
+    return;
+  }
+  const nextIdx = partySession.holeIdx + 1;
+  partySession.startHole(nextIdx);
+  loadHole(nextIdx);
+  gameState = 'playing';
+  ui.showPlaying('championship');
+  applyPartyTurn();
+}
+
 const mapPicker = new MapPicker({
   onPick(mapId) {
     progress.chooseMap(mapId);
@@ -1063,7 +1207,7 @@ function loadHole(index) {
   clearSplash();
   celebrations.clear();
   holeShare = null;
-  showWorld(gameMode === 'map' ? worldOf(hole) : HOME_WORLD);
+  showWorld(hole.map ? worldOf(hole) : HOME_WORLD);
   ui.setChallengePillVisible(
     Boolean(activeChallenge) && (!activeChallenge.holeId || activeChallenge.holeId === hole.id)
   );
@@ -1085,7 +1229,7 @@ function loadHole(index) {
   holeClock.reset(isMapHole(hole.id));
   ghostRecorder.reset();
   ghostPlayer.clear();
-  loadHoleGhosts(hole);
+  if (!partySession) loadHoleGhosts(hole);
 
   isAiming = false;
   aimGroup.visible = false;
@@ -1193,6 +1337,7 @@ document.addEventListener('visibilitychange', () => {
     ui.setChallengeLoading(false);
   }
   catchUp();
+  clubCtrl.checkInviteParam();
 })();
 
 // ---------------- Pointer & Keyboard Controls ----------------
@@ -1521,8 +1666,13 @@ function releaseShot() {
     ghostRecorder.begin(physics.pos);
     physics.shoot(shotDirX, shotDirZ, speed);
     ghostRecorder.sample(physics.pos, true);
-    strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
-    if (gameMode === 'daily') ui.setStreak(recordDailyPlay(dailyInfo.date).count);
+    if (partySession) {
+      strokes = partySession.recordShotStart();
+      partyShotActive = true;
+    } else {
+      strokes = Math.min(MAX_HOLE_STROKES, strokes + 1);
+      if (gameMode === 'daily') ui.setStreak(recordDailyPlay(dailyInfo.date).count);
+    }
     sound.playPutt(shotPower);
     haptics.putt(shotPower, sound.muted);
     updateHud();
@@ -1739,54 +1889,78 @@ function animate() {
       sound.playCupDrop(strokes, hole.par);
       haptics.cupDrop(strokes === 1 || strokes <= hole.par - 1, sound.muted);
       celebrations.play(looks.look.celebration, physics.pos);
-      scores[currentHoleIdx] = strokes;
-      const recordedFrames = ghostRecorder.finish({
-        x: hole.cup.x,
-        y: physics.pos.y,
-        z: hole.cup.z,
-      });
-      roundSaver?.addHole(hole.id, strokes, recordedFrames);
-      const { openedId, completesMap } = progress.finish(hole.id, strokes);
-      openedHoleId = openedId;
-      completedMap = completesMap && gameMode === 'map';
-      ui.showCheer(
-        cheerFor({
-          strokes,
-          par: hole.par,
-          distance: Math.hypot(physics.lastSafe.x - hole.cup.x, physics.lastSafe.z - hole.cup.z),
-          banked,
-        })
-      );
-      const holePts = calculateHolePoints(strokes, hole.par);
-      if (!(everyHoleOpen && gameMode === 'map')) {
-        saveLocalPbGhost(hole.id, {
-          strokes,
-          points: holePts,
-          durationMs: recordedFrames[recordedFrames.length - 1][0],
-          keyframes: recordedFrames,
-        });
-      }
-      prepareHoleShare(hole, strokes, recordedFrames);
-      if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
-      lastRecord = null;
-      if (isMapHole(hole.id) && !everyHoleOpen) saveRecord(hole, strokes, recordedFrames);
-      updateHud();
-      gameState = 'holeComplete';
-      setTimeout(() => {
-        if (gameState === 'holeComplete') {
-          ui.showHoleComplete(hole, strokes, findNextUnplayedHole(currentHoleIdx) === -1, {
-            shareText: holeShare.text,
-            rival: activeChallenge?.nickname,
-            rivalStrokes: challengeStrokesOn(hole),
-            onMap: gameMode === 'map' ? mapButtonLabel() : null,
-            isBonus: gameMode === 'map' && !progress.isOnPath(hole.id),
-            rollMs: isMapHole(hole.id) ? holeClock.ms : null,
-            rivalMs: activeChallenge?.durationMs,
-            nickname: playerNickname,
-          });
-          ui.setHoleRecords(lastRecord && (lastRecord.result || { loading: true }));
+      if (partySession) {
+        partyShotActive = false;
+        ui.showCheer(
+          cheerFor({
+            strokes,
+            par: hole.par,
+            distance: Math.hypot(physics.lastSafe.x - hole.cup.x, physics.lastSafe.z - hole.cup.z),
+            banked,
+          })
+        );
+        updateHud();
+        clearTimeout(partyTurnTimer);
+        partyTurnTimer = setTimeout(() => {
+          partyTurnTimer = null;
+          handlePartyTurnResult(partySession.completeSink());
+        }, 950);
+      } else {
+        scores[currentHoleIdx] = strokes;
+        if (!(everyHoleOpen && gameMode === 'map')) {
+          playerStats.recordHole({ strokes, par: hole.par });
         }
-      }, 950);
+        const recordedFrames = ghostRecorder.finish({
+          x: hole.cup.x,
+          y: physics.pos.y,
+          z: hole.cup.z,
+        });
+        roundSaver?.addHole(hole.id, strokes, recordedFrames);
+        const { openedId, completesMap } = progress.finish(hole.id, strokes);
+        openedHoleId = openedId;
+        completedMap = completesMap && gameMode === 'map';
+        ui.showCheer(
+          cheerFor({
+            strokes,
+            par: hole.par,
+            distance: Math.hypot(physics.lastSafe.x - hole.cup.x, physics.lastSafe.z - hole.cup.z),
+            banked,
+          })
+        );
+        const holePts = calculateHolePoints(strokes, hole.par);
+        if (!(everyHoleOpen && gameMode === 'map')) {
+          saveLocalPbGhost(hole.id, {
+            strokes,
+            points: holePts,
+            durationMs: recordedFrames[recordedFrames.length - 1][0],
+            keyframes: recordedFrames,
+          });
+        }
+        prepareHoleShare(hole, strokes, recordedFrames);
+        if (holeShare.ghost.beat) uploadHoleShare({ byPlayer: false });
+        lastRecord = null;
+        if (isMapHole(hole.id) && !everyHoleOpen) saveRecord(hole, strokes, recordedFrames);
+        updateHud();
+        gameState = 'holeComplete';
+        setTimeout(() => {
+          if (gameState === 'holeComplete') {
+            ui.showHoleComplete(hole, strokes, findNextUnplayedHole(currentHoleIdx) === -1, {
+              shareText: holeShare.text,
+              rival: activeChallenge?.nickname,
+              rivalStrokes: challengeStrokesOn(hole),
+              onMap: gameMode === 'map' ? mapButtonLabel() : null,
+              isBonus: gameMode === 'map' && !progress.isOnPath(hole.id),
+              rollMs: isMapHole(hole.id) ? holeClock.ms : null,
+              rivalMs: activeChallenge?.durationMs,
+              nickname: playerNickname,
+            });
+            ui.setHoleRecords(lastRecord && (lastRecord.result || { loading: true }));
+          }
+        }, 950);
+      }
+    } else if (partySession && partyShotActive && !physics.moving && !physics.sunk && !splashTimer) {
+      partyShotActive = false;
+      handlePartyTurnResult(partySession.completeShotRest(physics.pos.x, physics.pos.z));
     }
 
     // Smooth scenic camera follow (or top-down hole overview when toggled via V / HUD button)

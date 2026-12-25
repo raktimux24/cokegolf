@@ -156,15 +156,93 @@ export async function fetchDailyChallenge() {
   };
 }
 
-export async function fetchLeaderboard(mode = 'championship', date = getUtcDateString()) {
+export async function fetchLeaderboard(mode = 'championship', date = getUtcDateString(), club = '') {
   try {
-    const qs = new URLSearchParams({ mode, ...(mode === 'daily' ? { date } : {}) });
+    const qs = new URLSearchParams({
+      mode,
+      ...(mode === 'daily' ? { date } : {}),
+      ...(club ? { club } : {}),
+    });
     const res = await fetch(`/api/leaderboard?${qs.toString()}`);
     if (res.ok) return await res.json();
   } catch {
     // ignore
   }
   return { mode, date, entries: [] };
+}
+
+const KEY_CLUB_CODE = 'cokegolf_club_code_v1';
+
+export function getStoredClubCode() {
+  try {
+    return (localStorage.getItem(KEY_CLUB_CODE) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+export function saveStoredClubCode(code) {
+  try {
+    if (code) localStorage.setItem(KEY_CLUB_CODE, String(code).trim().toUpperCase());
+    else localStorage.removeItem(KEY_CLUB_CODE);
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchMyClubs(playerKey) {
+  try {
+    const res = await fetch('/api/clubs/mine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerKey }),
+    });
+    if (res.ok) return (await res.json()).clubs || [];
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function createClub(name, playerKey) {
+  try {
+    const res = await fetch('/api/clubs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, playerKey }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { ok: true, club: data.club } : { ok: false, error: data.error || 'Could not create club' };
+  } catch {
+    return { ok: false, error: 'Offline — try again with a connection' };
+  }
+}
+
+export async function joinClub(code, playerKey) {
+  try {
+    const res = await fetch('/api/clubs/join', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, playerKey }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { ok: true, club: data.club } : { ok: false, error: data.error || 'Could not join club' };
+  } catch {
+    return { ok: false, error: 'Offline — try again with a connection' };
+  }
+}
+
+export async function leaveClub(code, playerKey) {
+  try {
+    const res = await fetch('/api/clubs/leave', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, playerKey }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchHoleGhosts({ mode, date, holeId, challengeId }) {

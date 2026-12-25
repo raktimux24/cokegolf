@@ -145,9 +145,13 @@ export async function fetchRecords(holeIds) {
 }
 
 // A map's list, by total strokes over its 15 holes. Null when the server can't be reached
-export async function fetchMapBoard(mapId) {
+export async function fetchMapBoard(mapId, club = '') {
   try {
-    const { status, data } = await post('/api/records/map', { mapId, nickname: getStoredNickname() });
+    const { status, data } = await post('/api/records/map', {
+      mapId,
+      nickname: getStoredNickname(),
+      ...(club ? { club } : {}),
+    });
     return status === 200 ? data : null;
   } catch {
     return null;

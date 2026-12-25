@@ -63,6 +63,10 @@
         </div>
       </div>
       <div id="hud-challenge-pill" class="challenge-hud-pill hidden"></div>
+      <div id="hud-party-pill" class="party-hud-pill hidden">
+        <span id="hud-party-dot" class="party-dot"></span>
+        <span id="hud-party-name">Player 1</span>
+      </div>
     </div>
 
     <div class="hud-right">
@@ -254,6 +258,8 @@
         </button>
       </div>
       <div class="title-links">
+        <button id="btn-party" type="button">Pass &amp; Play</button>
+        <button id="btn-stats" type="button">My Stats</button>
         <button id="btn-move" type="button">Move my progress</button>
         <button id="btn-install" class="hidden" type="button">Add to home screen</button>
       </div>
@@ -490,6 +496,30 @@
         <button id="btn-lb-daily" class="lb-tab" type="button">Daily 3-Hole Sprint</button>
       </div>
 
+      <div id="lb-club-bar" class="lb-club-bar">
+        <div class="lb-scope-pills" role="tablist" aria-label="Leaderboard scope">
+          <button id="btn-scope-global" class="lb-scope-btn active" type="button">Global</button>
+          <button id="btn-scope-club" class="lb-scope-btn" type="button">My Club</button>
+        </div>
+        <div id="lb-club-active" class="lb-club-active hidden">
+          <span id="lb-club-badge" class="lb-club-badge"></span>
+          <button id="btn-club-invite" class="lb-club-link" type="button">Invite</button>
+          <button id="btn-club-leave" class="lb-club-link danger" type="button">Leave</button>
+        </div>
+      </div>
+
+      <div id="lb-club-setup" class="lb-club-setup hidden">
+        <form id="form-join-club" class="lb-club-form">
+          <input id="input-club-code" class="handle-input" type="text" maxlength="6" placeholder="6-char club code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+          <button class="secondary-btn" type="submit">Join Club</button>
+        </form>
+        <form id="form-create-club" class="lb-club-form">
+          <input id="input-club-name" class="handle-input" type="text" maxlength="24" placeholder="New club name (e.g. Weekend Putters)" autocomplete="off" />
+          <button class="primary-btn" type="submit">Create</button>
+        </form>
+        <p id="lb-club-error" class="move-error" role="alert"></p>
+      </div>
+
       <div id="lb-meta" class="lb-meta">Top 25 Alpine Club Players</div>
 
       <div class="lb-table-wrap">
@@ -567,6 +597,64 @@
         <li>An iPhone starts that one without your stars. Before you go, tap <strong>Move my progress</strong> and copy the link. Then paste it there in the same place.</li>
       </ol>
       <button id="btn-install-close" class="primary-btn" type="button">Got It</button>
+    </div>
+  </div>
+
+  <!-- Player Stats & Profile Modal -->
+  <div id="stats-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card stats-card" role="dialog" aria-labelledby="stats-title">
+      <div class="stats-head">
+        <span id="stats-ball-icon" class="looks-btn-icon"></span>
+        <div>
+          <div class="scorecard-brand">PLAYER PROFILE</div>
+          <h3 id="stats-title" class="confirm-title">Your Stats</h3>
+        </div>
+      </div>
+      <div id="stats-grid" class="stats-grid"></div>
+      <div id="stats-maps" class="stats-maps"></div>
+      <button id="btn-stats-close" class="primary-btn" type="button">Close</button>
+    </div>
+  </div>
+
+  <!-- Pass & Play Setup Modal -->
+  <div id="party-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card party-card" role="dialog" aria-labelledby="party-title">
+      <div class="scorecard-brand">LOCAL MULTIPLAYER</div>
+      <h3 id="party-title" class="confirm-title">Pass &amp; Play</h3>
+      <p class="confirm-desc">2 to 4 friends take turns shot-by-shot on one device.</p>
+      <div class="party-count-row" role="group" aria-label="Number of players">
+        <button class="party-count-btn active" data-count="2" type="button">2 Players</button>
+        <button class="party-count-btn" data-count="3" type="button">3 Players</button>
+        <button class="party-count-btn" data-count="4" type="button">4 Players</button>
+      </div>
+      <div id="party-players-list" class="party-players-list"></div>
+      <label class="party-course-label" for="party-course-select">Course</label>
+      <select id="party-course-select" class="party-course-select">
+        <option value="daily">Daily 3-Hole Sprint (Quick)</option>
+        <option value="championship">15-Hole Championship</option>
+        <option value="map:mountain">The Mountain (15 Holes)</option>
+        <option value="map:coast">Coral Coast (15 Holes)</option>
+        <option value="map:jungle">Lost Jungle (15 Holes)</option>
+        <option value="map:spooky">Spooky Hollow (15 Holes)</option>
+        <option value="map:space">Deep Space (15 Holes)</option>
+      </select>
+      <div class="confirm-actions">
+        <button id="btn-party-cancel" class="secondary-btn" type="button">Cancel</button>
+        <button id="btn-party-start" class="primary-btn" type="button">Tee Off Together</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pass & Play Hole / Final Podium Modal -->
+  <div id="party-score-overlay" class="overlay confirm-overlay hidden">
+    <div class="confirm-card party-score-card" role="dialog" aria-labelledby="party-score-title">
+      <div id="party-score-brand" class="scorecard-brand">HOLE STANDINGS</div>
+      <h3 id="party-score-title" class="confirm-title">Hole Complete</h3>
+      <ol id="party-standings" class="party-standings"></ol>
+      <div class="confirm-actions">
+        <button id="btn-party-home" class="secondary-btn" type="button">Home</button>
+        <button id="btn-party-next" class="primary-btn" type="button">Next Hole</button>
+      </div>
     </div>
   </div>
 

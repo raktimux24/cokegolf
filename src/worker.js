@@ -27,6 +27,9 @@ const UNFINISHED = 'oob';
 const MAX_WATCHED_GHOSTS = 95; // A database query takes at most 100 values
 const MAX_RECORD_HOLES = 90;
 const RATE_LIMIT_MAX_RECORDS = 1500;
+const RATE_LIMIT_MAX_CLUBS = 60;
+const CLUB_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+const CLUB_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RATE_LIMIT_MAX_HANDLES = 300;
 const RATE_LIMIT_MAX_HANDLE_CHECKS = 900; // As they're typed
 const RATE_LIMIT_MAX_NEW_HANDLES = 40; // So nobody can take them all
@@ -156,6 +159,31 @@ async function handleGetDaily(env) {
 async function handleGetLeaderboard(env, url) {
   const mode = url.searchParams.get('mode') === 'daily' ? 'daily' : 'championship';
   const date = mode === 'daily' ? url.searchParams.get('date') || getUtcDateString() : '';
+  const rawClub = String(url.searchParams.get('club') || '').trim().toUpperCase();
+
+  if (rawClub) {
+    if (!CLUB_CODE_PATTERN.test(rawClub)) {
+      return jsonResponse({ error: 'Invalid club code' }, 400);
+    }
+    await ensureClubsSchema(env.DB);
+    const club = await getClubSummary(env.DB, rawClub);
+    if (!club) return jsonResponse({ error: 'Club not found' }, 404);
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, created_at
+         FROM runs
+         WHERE mode = ? AND daily_date = ?
+           AND owner_id IN (SELECT owner_id FROM club_members WHERE club_code = ?)
+         ORDER BY total_points DESC, holes_completed DESC, total_strokes ASC, created_at ASC
+         LIMIT 25`
+      )
+        .bind(mode, date, rawClub)
+        .all();
+      return jsonResponse({ mode, date, club, entries: results || [] });
+    } catch {
+      return jsonResponse({ mode, date, club, entries: [] });
+    }
+  }
 
   const { results } = await env.DB.prepare(
     `SELECT id, nickname, mode, daily_date, holes_completed, total_strokes, total_points, ended_reason, created_at
@@ -712,6 +740,52 @@ async function handleMapBoard(request, env) {
   const nickname = await nameForScore(env.DB, { handle, playerKey });
   const own = await saveMapTotal(env, playerKey, mapId, nickname);
   const id = await mapTotalId(playerKey, mapId);
+  const rawClub = String(body?.club || '').trim().toUpperCase();
+  const line = (r) => ({ strokes: r.strokes, under: r.points, ms: r.duration_ms });
+
+  if (rawClub) {
+    if (!CLUB_CODE_PATTERN.test(rawClub)) return jsonResponse({ error: 'Invalid club code' }, 400);
+    await ensureClubsSchema(env.DB);
+    const club = await getClubSummary(env.DB, rawClub);
+    if (!club) return jsonResponse({ error: 'Club not found' }, 404);
+    const { results: memberRows } = await env.DB.prepare(
+      'SELECT map_ids_json FROM club_members WHERE club_code = ?'
+    )
+      .bind(rawClub)
+      .all();
+    const clubRunIds = [];
+    for (const row of memberRows || []) {
+      try {
+        const ids = JSON.parse(row.map_ids_json || '{}');
+        if (ids[mapId]) clubRunIds.push(ids[mapId]);
+      } catch {
+        // ignore malformed row
+      }
+    }
+    if (clubRunIds.length === 0) {
+      return jsonResponse({ mapId, club, total: 0, top: [], mine: null, done: own?.done ?? 0, spots: MAP_SPOTS });
+    }
+    const marks = clubRunIds.map(() => '?').join(', ');
+    const { results: allClub } = await env.DB.prepare(
+      `SELECT run_id, nickname, strokes, points, duration_ms FROM hole_ghosts
+       WHERE mode = 'championship' AND daily_date = ? AND hole_id = 0 AND run_id IN (${marks})
+       ORDER BY points DESC, duration_ms ASC, created_at ASC, id ASC`
+    )
+      .bind(mapDay(mapId), ...clubRunIds)
+      .all();
+    const rows = allClub || [];
+    const myIdx = rows.findIndex((r) => r.run_id === id);
+    return jsonResponse({
+      mapId,
+      club,
+      total: rows.length,
+      top: rows.slice(0, RECORDS_SHOWN).map((r) => ({ id: r.run_id, nickname: r.nickname, ...line(r) })),
+      mine: myIdx >= 0 ? { id, rank: myIdx + 1, ...line(rows[myIdx]) } : null,
+      done: own?.done ?? 0,
+      spots: MAP_SPOTS,
+    });
+  }
+
   const where = `mode = 'championship' AND daily_date = ? AND hole_id = 0`;
   const [top, count, mine] = await env.DB.batch([
     env.DB.prepare(
@@ -728,7 +802,6 @@ async function handleMapBoard(request, env) {
        FROM hole_ghosts m WHERE m.run_id = ? AND m.hole_id = 0`
     ).bind(mapDay(mapId), id),
   ]);
-  const line = (r) => ({ strokes: r.strokes, under: r.points, ms: r.duration_ms });
   const me = mine.results?.[0];
   return jsonResponse({
     mapId,
@@ -909,6 +982,7 @@ async function handlePostRun(request, env) {
   }
 
   await env.DB.batch(statements);
+  await saveRunOwner(env.DB, runId, keyIn(body?.playerKey));
   await saveGhostLook(env, runId, verifiedGhosts.map((g) => g.holeId), body?.look);
 
   await recordGhostWin(env, body?.beat, async (beatenId) => {
@@ -1026,6 +1100,171 @@ async function handleClaimHandle(request, env) {
   );
 }
 
+// ---------------- Private Friend Clubs ----------------
+const clubOwnerId = (playerKey) => publicId(`player:${playerKey}`);
+
+function sanitizeClubName(raw) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim().replace(/\s+/g, ' ').replace(/[^A-Za-z0-9 _&'-]/g, '');
+  if (clean.length < 2 || clean.length > 24) return null;
+  return clean;
+}
+
+function generateClubCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(bytes, (b) => CLUB_ALPHABET[b % CLUB_ALPHABET.length]).join('');
+}
+
+async function mapIdsForPlayer(playerKey) {
+  const entries = await Promise.all([...MAP_IDS].map(async (id) => [id, await mapTotalId(playerKey, id)]));
+  return JSON.stringify(Object.fromEntries(entries));
+}
+
+async function ensureClubsSchema(db) {
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS clubs (
+         code TEXT PRIMARY KEY,
+         name TEXT NOT NULL,
+         owner_id TEXT NOT NULL,
+         created_at TEXT NOT NULL
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS club_members (
+         club_code TEXT NOT NULL,
+         owner_id TEXT NOT NULL,
+         map_ids_json TEXT NOT NULL DEFAULT '{}',
+         joined_at TEXT NOT NULL,
+         PRIMARY KEY (club_code, owner_id)
+       )`
+    ),
+  ]);
+}
+
+// Gracefully links a run to its player's public owner_id (no-op if DB hasn't added owner_id yet)
+async function saveRunOwner(db, runId, playerKey) {
+  if (!playerKey) return;
+  try {
+    const owner = await clubOwnerId(playerKey);
+    await db.prepare('UPDATE runs SET owner_id = ? WHERE id = ? AND owner_id = ?').bind(owner, runId, '').run();
+  } catch {
+    // Ignore on databases before migration 0006
+  }
+}
+
+async function getClubSummary(db, code) {
+  const row = await db
+    .prepare(
+      `SELECT c.code, c.name, COUNT(m.owner_id) AS members
+       FROM clubs c LEFT JOIN club_members m ON m.club_code = c.code
+       WHERE c.code = ?
+       GROUP BY c.code`
+    )
+    .bind(code)
+    .first();
+  return row ? { code: row.code, name: row.name, members: Number(row.members) || 0 } : null;
+}
+
+async function handleCreateClub(request, env) {
+  const body = await request.json().catch(() => null);
+  const playerKey = keyIn(body?.playerKey);
+  const name = sanitizeClubName(body?.name);
+  if (!playerKey || !name) {
+    return jsonResponse({ ok: false, error: 'Club name must be 2–24 characters' }, 400);
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `club:${ip}`, RATE_LIMIT_MAX_CLUBS))) {
+    return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+  await ensureClubsSchema(env.DB);
+  const owner = await clubOwnerId(playerKey);
+  const mapIdsJson = await mapIdsForPlayer(playerKey);
+  const now = new Date().toISOString();
+
+  let code = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate = generateClubCode();
+    const exists = await env.DB.prepare('SELECT 1 FROM clubs WHERE code = ?').bind(candidate).first();
+    if (!exists) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) return jsonResponse({ ok: false, error: 'Could not generate club code' }, 500);
+
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO clubs (code, name, owner_id, created_at) VALUES (?, ?, ?, ?)').bind(
+      code,
+      name,
+      owner,
+      now
+    ),
+    env.DB.prepare(
+      'INSERT OR REPLACE INTO club_members (club_code, owner_id, map_ids_json, joined_at) VALUES (?, ?, ?, ?)'
+    ).bind(code, owner, mapIdsJson, now),
+  ]);
+  return jsonResponse({ ok: true, club: { code, name, members: 1 } });
+}
+
+async function handleJoinClub(request, env) {
+  const body = await request.json().catch(() => null);
+  const playerKey = keyIn(body?.playerKey);
+  const code = String(body?.code || '').trim().toUpperCase();
+  if (!playerKey || !CLUB_CODE_PATTERN.test(code)) {
+    return jsonResponse({ ok: false, error: 'Enter a valid 6-character club code' }, 400);
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `club:${ip}`, RATE_LIMIT_MAX_CLUBS))) {
+    return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+  await ensureClubsSchema(env.DB);
+  const existing = await env.DB.prepare('SELECT code, name FROM clubs WHERE code = ?').bind(code).first();
+  if (!existing) return jsonResponse({ ok: false, error: 'Club not found. Check the code!' }, 404);
+
+  const owner = await clubOwnerId(playerKey);
+  const mapIdsJson = await mapIdsForPlayer(playerKey);
+  await env.DB.prepare(
+    'INSERT OR REPLACE INTO club_members (club_code, owner_id, map_ids_json, joined_at) VALUES (?, ?, ?, ?)'
+  )
+    .bind(code, owner, mapIdsJson, new Date().toISOString())
+    .run();
+  const club = await getClubSummary(env.DB, code);
+  return jsonResponse({ ok: true, club });
+}
+
+async function handleLeaveClub(request, env) {
+  const body = await request.json().catch(() => null);
+  const playerKey = keyIn(body?.playerKey);
+  const code = String(body?.code || '').trim().toUpperCase();
+  if (!playerKey || !CLUB_CODE_PATTERN.test(code)) {
+    return jsonResponse({ ok: false, error: 'Invalid club code' }, 400);
+  }
+  await ensureClubsSchema(env.DB);
+  const owner = await clubOwnerId(playerKey);
+  await env.DB.prepare('DELETE FROM club_members WHERE club_code = ? AND owner_id = ?').bind(code, owner).run();
+  return jsonResponse({ ok: true });
+}
+
+async function handleMyClubs(request, env) {
+  const body = await request.json().catch(() => null);
+  const playerKey = keyIn(body?.playerKey);
+  if (!playerKey) return jsonResponse({ clubs: [] });
+  await ensureClubsSchema(env.DB);
+  const owner = await clubOwnerId(playerKey);
+  const { results } = await env.DB.prepare(
+    `SELECT c.code, c.name, (SELECT COUNT(*) FROM club_members m2 WHERE m2.club_code = c.code) AS members
+     FROM club_members m JOIN clubs c ON c.code = m.club_code
+     WHERE m.owner_id = ?
+     ORDER BY m.joined_at DESC`
+  )
+    .bind(owner)
+    .all();
+  return jsonResponse({
+    clubs: (results || []).map((r) => ({ code: r.code, name: r.name, members: Number(r.members) || 0 })),
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1041,6 +1280,18 @@ export default {
         }
         if (request.method === 'POST' && url.pathname === '/api/handles/check') {
           return await handleCheckHandle(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/clubs') {
+          return await handleCreateClub(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/clubs/join') {
+          return await handleJoinClub(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/clubs/leave') {
+          return await handleLeaveClub(request, env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/clubs/mine') {
+          return await handleMyClubs(request, env);
         }
         if (request.method === 'GET' && url.pathname === '/api/daily') {
           return await handleGetDaily(env);

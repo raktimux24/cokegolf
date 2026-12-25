@@ -294,6 +294,311 @@ select {
   border-color: var(--brand);
 }
 
+/* ---------------- Pass & Play HUD, Modals, Stats & Friend Clubs ---------------- */
+.party-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-sm);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.party-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px rgba(26, 36, 51, 0.14);
+  flex-shrink: 0;
+}
+
+.lb-club-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lb-scope-pills {
+  display: inline-flex;
+  background: rgba(26, 36, 51, 0.07);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.lb-scope-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.lb-scope-btn.active {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(26, 36, 51, 0.14);
+}
+
+.lb-club-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.lb-club-badge {
+  background: rgba(242, 96, 12, 0.12);
+  color: var(--brand-text);
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+
+.lb-club-link {
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand-text);
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 2px 4px;
+}
+
+.lb-club-link.danger {
+  color: #b3261e;
+}
+
+.lb-club-setup {
+  background: rgba(26, 36, 51, 0.045);
+  border: 1.5px solid rgba(26, 36, 51, 0.1);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lb-club-form {
+  display: flex;
+  gap: 8px;
+}
+
+.lb-club-form .handle-input {
+  text-align: left;
+  font-size: 14px;
+  padding: 7px 10px;
+}
+
+.lb-club-form .primary-btn,
+.lb-club-form .secondary-btn {
+  padding: 7px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.stats-card {
+  max-width: 440px;
+  text-align: left;
+  background: #fffaf0;
+}
+
+.stats-card .primary-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.stats-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.stats-head .confirm-title {
+  margin: 0;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.stat-tile {
+  background: rgba(26, 36, 51, 0.045);
+  border: 1px solid rgba(26, 36, 51, 0.08);
+  border-radius: 12px;
+  padding: 9px 8px;
+  text-align: center;
+}
+
+.stat-tile-val {
+  display: block;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.stat-tile-lbl {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.stats-maps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.stats-map-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 10px;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid rgba(26, 36, 51, 0.08);
+}
+
+.party-card,
+.party-score-card {
+  max-width: 430px;
+}
+
+.party-count-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.party-count-btn {
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(26, 36, 51, 0.14);
+  background: #fff;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.party-count-btn.active {
+  border-color: var(--brand);
+  background: rgba(242, 96, 12, 0.1);
+  color: var(--brand-text);
+}
+
+.party-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.party-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.party-player-row .handle-input {
+  text-align: left;
+}
+
+.party-course-label {
+  display: block;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 5px;
+}
+
+.party-course-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(26, 36, 51, 0.16);
+  background: #fff;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+
+.party-standings {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.party-standing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1.5px solid rgba(26, 36, 51, 0.1);
+  font-weight: 700;
+}
+
+.party-standing-row.leader {
+  border-color: var(--gold);
+  background: #fffaf0;
+}
+
+.party-standing-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-standing-score {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 15px;
+  color: var(--ink);
+}
+
 /* ---------------- Toast ---------------- */
 .toast {
   position: fixed;

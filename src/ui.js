@@ -854,10 +854,11 @@ export class GameUI {
     this.el.btnLbDaily.classList.toggle('active', this.activeLeaderboardMode === 'daily');
     this.el.lbPlayLabel.textContent =
       this.activeLeaderboardMode === 'daily' ? 'Play Daily Sprint' : 'Play Championship';
+    const clubPrefix = data?.club ? `${data.club.name} · ` : '';
     this.el.lbMeta.textContent =
       mode === 'daily'
-        ? `Daily Sprint Standings (${data.date}) — Top 25`
-        : '15-Hole Championship Standings — Top 25';
+        ? `${clubPrefix}Daily Sprint Standings (${data.date}) — Top 25`
+        : `${clubPrefix}15-Hole Championship Standings — Top 25`;
 
     const entries = data?.entries || [];
     this.el.lbBody.innerHTML = '';
