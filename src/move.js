@@ -2,14 +2,14 @@ import { encode } from 'uqr';
 import {
   getDailyStreak,
   getStoredNickname,
-  hasOwnNickname,
   lastSeenGhostWin,
   markGhostWinsSeen,
   saveStoredNickname,
+  setHandleUnsure,
   saveStreak,
 } from './api.js';
 import { progress } from './progress.js';
-import { adoptKey, recordHoleIds, secretKey } from './records.js';
+import { adoptKey, recordHoleIds, rememberOldKey, secretKey } from './records.js';
 import { saveMix } from './map-mix.js';
 import { copyText, shareText } from './share.js';
 import { mergeProgress, packProgress, readProgress, starsIn } from './shared/move-code.js';
@@ -58,7 +58,7 @@ export class MoveProgress {
       reach: Object.fromEntries([...progress.maps].map(([id, map]) => [id, map.reach])),
       mix: progress.maps.get('mountain').path,
       look: this.looks.code,
-      name: hasOwnNickname() ? getStoredNickname() : '',
+      name: getStoredNickname(),
       streak: getDailyStreak(),
       seenWin: lastSeenGhostWin(),
       key: secretKey(),
@@ -122,10 +122,14 @@ export class MoveProgress {
     if (!everyHoleOpen) {
       progress.replace(merged);
       saveMix(merged.mix);
-      if (merged.name) saveStoredNickname(merged.name);
+      if (merged.name) {
+        saveStoredNickname(merged.name);
+        setHandleUnsure(true); // Claimed once the page is back, from whichever key has it
+      }
       saveStreak(merged.streak);
       markGhostWinsSeen(merged.seenWin); // Or the same news comes again here
       this.looks.save(merged.look);
+      if (this.incoming.key !== own.key) rememberOldKey(merged.key === own.key ? this.incoming.key : own.key);
       if (merged.key !== own.key) await adoptKey(merged.key, this.incoming.records);
     }
     window.location.replace(window.location.pathname); // Everything reads its part again

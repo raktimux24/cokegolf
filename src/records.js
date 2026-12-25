@@ -7,19 +7,20 @@ const KEY_RECORDS = 'beatmyputt_records_v1';
 // the hole it makes the ID of the player's line on that hole's list
 //   ids     hole ID -> the player's line there
 //   unsent  hole ID -> a finished hole the server hasn't confirmed yet
-//   name    the name on those lines
+//   oldKey  the key this device had, or the one it left, when progress was moved. The handle can still be on it
 function read() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY_RECORDS) || 'null');
-    if (/^[a-f0-9]{32}$/.test(saved?.key)) return { ids: {}, unsent: {}, name: '', ...saved };
+    if (/^[a-f0-9]{32}$/.test(saved?.key)) return { ids: {}, unsent: {}, oldKey: '', ...saved };
   } catch {
     // start a new one below
   }
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-  return { key, ids: {}, unsent: {}, name: '' };
+  return { key, ids: {}, unsent: {}, oldKey: '' };
 }
 
 const state = read();
+save(); // A handle belongs to the key from the moment it's claimed, so a new key has to last
 
 function save() {
   try {
@@ -47,8 +48,9 @@ export function isMyRecord(id) {
   return myRecordIds().includes(id);
 }
 
-async function post(path, body) {
+async function post(path, body, { signal } = {}) {
   const res = await fetch(path, {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ playerKey: state.key, ...body }),
@@ -68,10 +70,7 @@ async function send(holeId) {
   const saved = status === 200 && data.ok;
   // 400 means it will never be accepted, and "off" is a preview without a database
   if ((saved || status === 400 || data.off) && state.unsent[holeId] === entry) delete state.unsent[holeId];
-  if (saved) {
-    state.ids[holeId] = data.mine.id;
-    state.name = data.top.find((r) => r.id === data.mine.id)?.nickname || state.name;
-  }
+  if (saved) state.ids[holeId] = data.mine.id;
   save();
   return saved ? data : { ok: false, off: Boolean(data.off) };
 }
@@ -92,18 +91,41 @@ export async function sendUnsentRecords() {
   for (const holeId of Object.keys(state.unsent)) await send(holeId);
 }
 
-// A new name goes on every record the player already has
-export async function renameRecords(nickname) {
-  const holeIds = recordHoleIds();
-  if (holeIds.length === 0 || nickname === state.name) return;
+// Nobody waits longer than this for a handle before they can play
+const inTime = () => ({ signal: AbortSignal.timeout(6000) });
+
+// Asks the server about a handle while it's being typed: { standing: 'free' | 'yours' | 'taken' | 'blocked',
+// suggestions }. Null when there's no answer
+export async function checkHandle(nickname) {
   try {
-    const { status } = await post('/api/records/name', { nickname, holeIds });
-    if (status !== 200) return;
-    state.name = nickname;
-    save();
+    const { status, data } = await post('/api/handles/check', { nickname, oldKey: state.oldKey }, inTime());
+    return status === 200 ? data : null;
   } catch {
-    // The next visit tries again
+    return null;
   }
+}
+
+// Makes a handle the player's own, on all their records too. Only a clear no stops anyone from playing:
+// { nickname } when it's theirs, { error, suggestions } when it can't be, { unsure } when nobody could say.
+// orNumbered is for someone who has already played under it, and gets a number added if it's taken
+export async function claimHandle(nickname, { orNumbered = false } = {}) {
+  let answer;
+  try {
+    answer = await post('/api/handles/claim', { nickname, oldKey: state.oldKey, orNumbered }, inTime());
+  } catch {
+    return { unsure: true };
+  }
+  const { status, data } = answer;
+  if (data.off) return { nickname }; // A preview has no handles
+  if (status === 200 && data.ok) {
+    if (state.oldKey) {
+      state.oldKey = '';
+      save();
+    }
+    return { nickname: data.nickname };
+  }
+  if (status === 409 || status === 400) return { error: data.error, taken: Boolean(data.taken), suggestions: data.suggestions || [] };
+  return { unsure: true };
 }
 
 async function get(query) {
@@ -138,6 +160,12 @@ export function recordHoleIds() {
 
 export function secretKey() {
   return state.key;
+}
+
+// The key of the other device, or the one this device is about to leave
+export function rememberOldKey(key) {
+  state.oldKey = key;
+  save();
 }
 
 // Takes over the key from the player's other device, so records set on either one go on the same line

@@ -239,13 +239,15 @@
   .looks-title { font-size: 22px; }
   .looks-footer { padding: 8px 14px 12px; }
   /* Shares a row with the player's handle */
-  .touch .handle-row,
+  .touch .handle-wrap,
   .touch .looks-btn {
     float: left;
     width: calc(50% - 5px);
-    height: 48px;
   }
+  .touch .handle-row,
+  .touch .looks-btn { height: 48px; }
   .touch .looks-btn { float: right; padding: 4px 12px 4px 8px; margin-bottom: 10px; }
+  .touch .new-maps,
   .touch .mode-grid { clear: both; }
   .looks-btn-icon,
   .looks-btn-icon svg { width: 26px; height: 26px; }

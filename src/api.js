@@ -1,8 +1,8 @@
 import { HOLE_BY_ID, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
+import { HANDLE_MAX, HANDLE_MIN, canBeOwned } from './shared/handles.js';
 
 const KEY_NICKNAME = 'cokegolf_nickname';
-const KEY_HANDLE_CLAIMED = 'cokegolf_handle_claimed_v1';
-const LEGACY_DEFAULT_HANDLE = 'alpineace';
+const KEY_HANDLE_UNSURE = 'beatmyputt_handle_unsure_v1';
 const KEY_PB_GHOSTS = 'cokegolf_pb_ghosts_v1';
 const KEY_STREAK = 'cokegolf_daily_streak_v1';
 const KEY_MY_GHOSTS = 'cokegolf_my_ghosts_v1';
@@ -13,70 +13,44 @@ export function sanitizeHandleClient(raw) {
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/[^A-Za-z0-9 _-]/g, '');
-  return clean.slice(0, 12);
+  return clean.slice(0, HANDLE_MAX);
 }
 
+// Empty until the player has picked a handle. AlpineAce was filled in for everyone once, so it isn't a pick
 export function getStoredNickname() {
   try {
     const saved = sanitizeHandleClient(localStorage.getItem(KEY_NICKNAME) || '');
-    if (saved.length < 3) return '';
-    // Ignore the legacy auto-prefilled "AlpineAce" unless the player explicitly claimed it
-    if (saved.toLowerCase() === LEGACY_DEFAULT_HANDLE && !localStorage.getItem(KEY_HANDLE_CLAIMED)) {
-      return '';
-    }
-    return saved;
+    if (saved.length >= HANDLE_MIN && canBeOwned(saved)) return saved;
   } catch {
     // ignore storage errors
   }
   return '';
 }
 
-// False for a player who never typed a handle
-export function hasOwnNickname() {
-  return getStoredNickname().length >= 3;
-}
-
 export function saveStoredNickname(name) {
-  const clean = sanitizeHandleClient(name);
-  if (clean.length >= 3) {
-    try {
-      localStorage.setItem(KEY_NICKNAME, clean);
-      localStorage.setItem(KEY_HANDLE_CLAIMED, '1');
-    } catch {
-      // ignore
-    }
-    return clean;
+  try {
+    localStorage.setItem(KEY_NICKNAME, name);
+  } catch {
+    // ignore
   }
-  return '';
 }
 
-export async function claimPlayerHandle(nickname, playerKey) {
-  const clean = sanitizeHandleClient(nickname);
-  if (clean.length < 3) {
-    return { ok: false, invalid: true, error: 'Enter a 3–12 character handle to play.' };
-  }
+// A handle is unsure while the server hasn't said it's the player's: they picked it without a connection, or
+// it came along with their progress
+export function isHandleUnsure() {
   try {
-    const res = await fetch('/api/handles/claim', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerKey, nickname: clean }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.ok) {
-      return { ok: true, nickname: data.nickname || clean };
-    }
-    if (res.status === 409 || data.taken) {
-      return { ok: false, taken: true, error: data.error || 'That handle is already taken. Try another!' };
-    }
-    if (res.status === 400) {
-      return { ok: false, invalid: true, error: data.error || 'Use 3–12 letters, numbers, spaces, _ or -.' };
-    }
-    if (res.status === 503 && data.off) {
-      return { ok: true, nickname: clean, offline: true };
-    }
-    return { ok: false, error: data.error || 'Could not verify handle right now. Try again.' };
+    return localStorage.getItem(KEY_HANDLE_UNSURE) === '1';
   } catch {
-    return { ok: true, nickname: clean, offline: true };
+    return false;
+  }
+}
+
+export function setHandleUnsure(unsure) {
+  try {
+    if (unsure) localStorage.setItem(KEY_HANDLE_UNSURE, '1');
+    else localStorage.removeItem(KEY_HANDLE_UNSURE);
+  } catch {
+    // ignore
   }
 }
 

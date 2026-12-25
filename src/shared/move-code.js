@@ -124,15 +124,16 @@ export function mergeProgress(own, other) {
   const mountain = (p) => starsOn(p.mix, bests) * 100 + (p.reach.mountain || 1);
   const newerStreak = other.streak.lastDate > own.streak.lastDate ||
     (other.streak.lastDate === own.streak.lastDate && other.streak.count > own.streak.count);
+  const [kept, left] = own.records.length > other.records.length ? [own, other] : [other, own];
   return {
     bests,
     records: [...new Set([...own.records, ...other.records])],
     reach: Object.fromEntries(MAP_IDS.map((id) => [id, Math.max(own.reach[id] || 1, other.reach[id] || 1)])),
     mix: mountain(own) > mountain(other) ? own.mix : other.mix,
     look: own.look || other.look,
-    name: own.name || other.name,
+    name: kept.name || left.name, // A handle belongs to its key
     streak: newerStreak ? other.streak : own.streak,
     seenWin: Math.max(own.seenWin, other.seenWin),
-    key: own.records.length > other.records.length ? own.key : other.key,
+    key: kept.key,
   };
 }
