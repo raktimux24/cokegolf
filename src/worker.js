@@ -25,6 +25,7 @@ const UNFINISHED = 'oob';
 const MAX_WATCHED_GHOSTS = 95; // A database query takes at most 100 values
 const MAX_RECORD_HOLES = 90;
 const RATE_LIMIT_MAX_RECORDS = 1500;
+const RATE_LIMIT_MAX_HANDLES = 300;
 // Records on the map's holes live beside the ghosts, with this in place of a day. The index on that table
 // already has them in the right order, and every record can be raced like any other ghost
 const RECORD = 'record';
@@ -964,6 +965,70 @@ async function handlePostRun(request, env) {
   });
 }
 
+async function ensureHandlesTable(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS handles (
+         handle_lower TEXT PRIMARY KEY,
+         handle TEXT NOT NULL,
+         player_key TEXT NOT NULL UNIQUE,
+         updated_at TEXT NOT NULL
+       )`
+    )
+    .run();
+}
+
+// Reserves a unique player handle (case-insensitive) for this device's playerKey
+async function handleClaimHandle(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+  const playerKey = String(body?.playerKey || '');
+  const nickname = sanitizeNickname(body?.nickname);
+  if (!SAVE_KEY_PATTERN.test(playerKey) || !nickname) {
+    return jsonResponse({ ok: false, error: 'Handle must be 3–12 letters, numbers, spaces, _ or -.' }, 400);
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await checkRateLimit(env.DB, `handle:${ip}`, RATE_LIMIT_MAX_HANDLES))) {
+    return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again soon.' }, 429);
+  }
+
+  await ensureHandlesTable(env.DB);
+  const lower = nickname.toLowerCase();
+  const existing = await env.DB.prepare('SELECT player_key FROM handles WHERE handle_lower = ?')
+    .bind(lower)
+    .first();
+  if (existing && existing.player_key !== playerKey) {
+    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM handles WHERE player_key = ? AND handle_lower <> ?').bind(playerKey, lower),
+      env.DB.prepare(
+        `INSERT INTO handles (handle_lower, handle, player_key, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(handle_lower) DO UPDATE SET handle = excluded.handle, updated_at = excluded.updated_at
+         WHERE handles.player_key = excluded.player_key`
+      ).bind(lower, nickname, playerKey, now),
+    ]);
+  } catch {
+    // Another player may have claimed it concurrently
+  }
+
+  const owner = await env.DB.prepare('SELECT player_key FROM handles WHERE handle_lower = ?')
+    .bind(lower)
+    .first();
+  if (!owner || owner.player_key !== playerKey) {
+    return jsonResponse({ ok: false, taken: true, error: 'That handle is already taken. Try another!' }, 409);
+  }
+  return jsonResponse({ ok: true, nickname });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -974,6 +1039,9 @@ export default {
         return jsonResponse({ error: 'Leaderboard is off in previews', off: true }, 503);
       }
       try {
+        if (request.method === 'POST' && url.pathname === '/api/handles/claim') {
+          return await handleClaimHandle(request, env);
+        }
         if (request.method === 'GET' && url.pathname === '/api/daily') {
           return await handleGetDaily(env);
         }

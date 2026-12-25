@@ -7,6 +7,7 @@ import { sound } from './audio.js';
 import { GameUI, calculateHolePoints } from './ui.js';
 import { GhostRecorder, GhostPlayer, holeClock } from './ghosts.js';
 import {
+  claimPlayerHandle,
   fetchChallengeRun,
   fetchDailyChallenge,
   fetchGhostWins,
@@ -14,12 +15,14 @@ import {
   fetchLeaderboard,
   getDailyStreak,
   getLocalPbGhost,
+  getStoredNickname,
   isMyGhost,
   markGhostWinsSeen,
   recordDailyPlay,
   rememberMyGhost,
   saveLocalPbGhost,
   saveSharedGhost,
+  saveStoredNickname,
 } from './api.js';
 import { onLateSave, RoundSaver, sendUnsavedRounds } from './round-saver.js';
 import {
@@ -45,6 +48,7 @@ import {
   myRecordIds,
   recordText,
   renameRecords,
+  secretKey,
   sendUnsentRecords,
   submitRecord,
 } from './records.js';
@@ -217,7 +221,9 @@ let dailyInfo = {
   holeIds: getDailySprintHoleIds(),
   resetsInSeconds: 0,
 };
-let playerNickname = 'AlpineAce';
+let playerNickname = getStoredNickname();
+let claimedHandle = ''; // Verified unique on the server in this session
+let claimingHandle = false;
 let activeChallenge = null; // Optional friend run being raced (?challenge=...)
 let currentHoleIdx = 0;
 let activeHoleMesh = null;
@@ -279,12 +285,55 @@ function performReturnToMenu() {
   catchUp();
 }
 
-function performLeaveToMode(mode) {
+function requireHandleOnTitle(message, mode = null) {
+  ui.hideLeaderboard();
+  if (gameState !== 'title') {
+    performReturnToMenu();
+  }
+  if (mode) ui.setMode(mode);
+  ui.setHandleError(message || 'Enter a unique handle (3–12 chars) to play');
+}
+
+async function ensureUniqueHandle({ mode = null, message = null } = {}) {
+  const nick = ui.getValidNickname({ silent: true });
+  if (!nick) {
+    requireHandleOnTitle(message || 'Enter a unique handle (3–12 chars) to play', mode);
+    return null;
+  }
+  if (nick === claimedHandle) {
+    saveStoredNickname(nick);
+    playerNickname = nick;
+    ui.clearHandleError();
+    return nick;
+  }
+  if (claimingHandle) return null;
+  claimingHandle = true;
+  ui.setHandleChecking(true);
+  try {
+    const res = await claimPlayerHandle(nick, secretKey());
+    if (!res.ok) {
+      requireHandleOnTitle(res.error || 'That handle is already taken. Try another!', mode);
+      return null;
+    }
+    const confirmed = saveStoredNickname(res.nickname || nick) || nick;
+    claimedHandle = confirmed;
+    playerNickname = confirmed;
+    ui.clearHandleError();
+    return confirmed;
+  } finally {
+    claimingHandle = false;
+    ui.setHandleChecking(false);
+  }
+}
+
+async function performLeaveToMode(mode) {
   pendingLeaveTarget = null;
   ui.showConfirmLeave(false);
   ui.hideLeaderboard();
   clearActiveChallenge();
-  const nick = ui.getValidNickname() || playerNickname || 'AlpineAce';
+  sound.init();
+  const nick = await ensureUniqueHandle({ mode });
+  if (!nick) return;
   startGameSession(mode, nick);
 }
 
@@ -429,13 +478,18 @@ function mapButtonLabel() {
 }
 
 function startGameSession(mode, nickname) {
+  const validNick = nickname && nickname.length >= 3 ? nickname : null;
+  if (!validNick) {
+    requireHandleOnTitle('Enter a unique handle (3–12 chars) to play', mode);
+    return;
+  }
   lookPicker.close();
   if (mode === 'map') {
-    startOnMap(nickname);
+    startOnMap(validNick);
     return;
   }
   sound.setPlace(null);
-  playerNickname = nickname || ui.getValidNickname() || 'AlpineAce';
+  playerNickname = validNick;
   gameMode = mode === 'daily' ? 'daily' : 'championship';
   holeMap.hide();
   mapPicker.hide();
@@ -629,8 +683,11 @@ async function openLeaderboardModal(mode) {
 
 // ---------------- UI Controller ----------------
 const uiActions = {
-  onStart(mode, nickname) {
-    startGameSession(mode, nickname);
+  async onStart(mode) {
+    sound.init();
+    const nick = await ensureUniqueHandle({ mode });
+    if (!nick) return;
+    startGameSession(mode, nick);
   },
   onOpenMap() {
     openMap(holes[currentHoleIdx].id);
@@ -695,10 +752,18 @@ const uiActions = {
     openLeaderboardModal(mode);
   },
   async onRaceChallengeId(runId) {
-    const nick = ui.getValidNickname() || 'AlpineAce';
+    sound.init();
     const challenge = await fetchChallengeRun(runId);
     if (!challenge) {
       ui.showToast('Could not load challenge ghost');
+      return;
+    }
+    const nick = await ensureUniqueHandle({
+      mode: challenge.mode,
+      message: 'Enter a unique handle (3–12 chars) to race this ghost!',
+    });
+    if (!nick) {
+      acceptChallenge(challenge);
       return;
     }
     acceptChallenge(challenge);

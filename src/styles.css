@@ -561,6 +561,10 @@ select {
   color: #fff;
 }
 
+.handle-wrap {
+  margin-bottom: 14px;
+}
+
 .handle-row {
   display: flex;
   align-items: center;
@@ -570,7 +574,36 @@ select {
   border: 1.5px solid rgba(26, 36, 51, 0.1);
   border-radius: 14px;
   padding: 8px 12px 8px 14px;
-  margin-bottom: 14px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.handle-row.is-error {
+  border-color: #d93025;
+  background: rgba(217, 48, 37, 0.06);
+  animation: handle-shake 0.28s ease;
+}
+
+@keyframes handle-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+.handle-hint {
+  margin: 5px 6px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-align: right;
+  line-height: 1.25;
+}
+
+.handle-hint.is-error {
+  color: #c62828;
+}
+
+.handle-hint.hidden {
+  display: none;
 }
 
 .handle-label {
@@ -597,8 +630,22 @@ select {
   transition: border-color 0.15s ease;
 }
 
+.handle-input::placeholder {
+  color: rgba(26, 36, 51, 0.38);
+  font-weight: 500;
+}
+
 .handle-input:focus {
   border-color: var(--brand);
+}
+
+.handle-row.is-error .handle-input {
+  border-color: #d93025;
+}
+
+.primary-btn.needs-handle {
+  opacity: 0.62;
+  filter: saturate(0.75);
 }
 
 .mode-grid {
@@ -1594,7 +1641,9 @@ select {
   .touch .title-crest-row { margin-bottom: 6px; }
   .touch .title-logo { font-size: 36px; }
   .touch .title-sub { display: none; }
-  .touch .handle-row { padding: 5px 10px 5px 12px; margin-bottom: 9px; }
+  .touch .handle-wrap { margin-bottom: 9px; }
+  .touch .handle-row { padding: 5px 10px 5px 12px; }
+  .touch .handle-hint { margin-top: 3px; font-size: 11px; }
   .touch .looks-btn { padding: 5px 12px 5px 9px; margin-bottom: 9px; }
   .touch .mode-grid { gap: 8px; margin-bottom: 12px; }
   .touch .mode-card { padding: 9px 12px; }
@@ -1614,7 +1663,9 @@ select {
   .touch .title-crest-row { margin-bottom: 4px; }
   .touch .title-logo { font-size: 32px; margin-bottom: 8px; }
   .touch .title-sub { display: none; }
-  .touch .handle-row { padding: 5px 12px; margin-bottom: 10px; }
+  .touch .handle-wrap { margin-bottom: 8px; }
+  .touch .handle-row { padding: 5px 12px; }
+  .touch .handle-hint { margin-top: 3px; font-size: 11px; }
   .touch .mode-grid {
     grid-template-columns: 1fr 1fr;
     margin-bottom: 12px;

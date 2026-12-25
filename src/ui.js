@@ -121,6 +121,8 @@ export class GameUI {
       streakCount: document.getElementById('streak-count'),
       challengeBanner: document.getElementById('challenge-banner'),
       challengeBannerText: document.getElementById('challenge-banner-text'),
+      handleRow: document.getElementById('handle-row'),
+      handleHint: document.getElementById('handle-hint'),
       nicknameInput: document.getElementById('input-nickname'),
       btnModeMap: document.getElementById('btn-mode-map'),
       mapModeStars: document.getElementById('map-mode-stars'),
@@ -197,7 +199,14 @@ export class GameUI {
       if (this.el.nicknameInput.value !== clean) {
         this.el.nicknameInput.value = clean;
       }
-      if (clean.length >= 3) saveStoredNickname(clean);
+      this.clearHandleError();
+      this.updateHandleUi();
+    });
+    this.el.nicknameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.el.btnStart.click();
+      }
     });
 
     this.el.btnModeMap.addEventListener('click', () => this.setMode('map'));
@@ -205,6 +214,7 @@ export class GameUI {
     this.el.btnReplayHole.addEventListener('click', () => this.cb.onReplayHole());
     this.refreshMapCard();
     this.updateStartLabel();
+    this.updateHandleUi();
 
     this.el.btnModeChampionship.addEventListener('click', () => this.setMode('championship'));
     this.el.btnModeDaily.addEventListener('click', () => this.setMode('daily'));
@@ -260,14 +270,47 @@ export class GameUI {
     });
   }
 
-  getValidNickname() {
+  updateHandleUi() {
+    const clean = sanitizeHandleClient(this.el.nicknameInput.value);
+    const ready = clean.length >= 3;
+    this.el.btnStart.classList.toggle('needs-handle', !ready);
+    if (!this.el.handleRow.classList.contains('is-error')) {
+      this.el.handleHint.textContent = 'Choose a unique handle (3–12 chars) to play';
+      this.el.handleHint.classList.remove('is-error');
+      this.el.handleHint.classList.toggle('hidden', ready);
+    }
+  }
+
+  setHandleError(message) {
+    this.el.handleRow.classList.remove('is-error');
+    void this.el.handleRow.offsetWidth; // replay shake on repeated attempts
+    this.el.handleRow.classList.add('is-error');
+    this.el.handleHint.textContent = message;
+    this.el.handleHint.classList.add('is-error');
+    this.el.handleHint.classList.remove('hidden');
+    this.el.nicknameInput.focus();
+  }
+
+  clearHandleError() {
+    this.el.handleRow.classList.remove('is-error');
+    this.el.handleHint.classList.remove('is-error');
+    this.updateHandleUi();
+  }
+
+  setHandleChecking(checking) {
+    this.el.btnStart.disabled = checking;
+    if (checking) this.el.btnStartLabel.textContent = 'Checking handle…';
+    else this.updateStartLabel();
+  }
+
+  getValidNickname({ silent = false } = {}) {
     const raw = sanitizeHandleClient(this.el.nicknameInput.value);
     if (raw.length < 3) {
-      this.el.nicknameInput.focus();
-      this.showToast('Enter a 3–12 char handle first!');
+      if (!silent) {
+        this.setHandleError('Enter a unique handle (3–12 chars) to play');
+      }
       return null;
     }
-    saveStoredNickname(raw);
     return raw;
   }
 

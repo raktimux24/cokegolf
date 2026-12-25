@@ -1,6 +1,8 @@
 import { HOLE_BY_ID, getDailySprintHoleIds, getUtcDateString } from './shared/course-data.js';
 
 const KEY_NICKNAME = 'cokegolf_nickname';
+const KEY_HANDLE_CLAIMED = 'cokegolf_handle_claimed_v1';
+const LEGACY_DEFAULT_HANDLE = 'alpineace';
 const KEY_PB_GHOSTS = 'cokegolf_pb_ghosts_v1';
 const KEY_STREAK = 'cokegolf_daily_streak_v1';
 const KEY_MY_GHOSTS = 'cokegolf_my_ghosts_v1';
@@ -16,21 +18,22 @@ export function sanitizeHandleClient(raw) {
 
 export function getStoredNickname() {
   try {
-    const saved = localStorage.getItem(KEY_NICKNAME);
-    if (saved && saved.trim().length >= 3) return saved.trim().slice(0, 12);
+    const saved = sanitizeHandleClient(localStorage.getItem(KEY_NICKNAME) || '');
+    if (saved.length < 3) return '';
+    // Ignore the legacy auto-prefilled "AlpineAce" unless the player explicitly claimed it
+    if (saved.toLowerCase() === LEGACY_DEFAULT_HANDLE && !localStorage.getItem(KEY_HANDLE_CLAIMED)) {
+      return '';
+    }
+    return saved;
   } catch {
     // ignore storage errors
   }
-  return 'AlpineAce';
+  return '';
 }
 
-// False for a player who never typed one
+// False for a player who never typed a handle
 export function hasOwnNickname() {
-  try {
-    return (localStorage.getItem(KEY_NICKNAME) || '').trim().length >= 3;
-  } catch {
-    return false;
-  }
+  return getStoredNickname().length >= 3;
 }
 
 export function saveStoredNickname(name) {
@@ -38,12 +41,43 @@ export function saveStoredNickname(name) {
   if (clean.length >= 3) {
     try {
       localStorage.setItem(KEY_NICKNAME, clean);
+      localStorage.setItem(KEY_HANDLE_CLAIMED, '1');
     } catch {
       // ignore
     }
     return clean;
   }
-  return getStoredNickname();
+  return '';
+}
+
+export async function claimPlayerHandle(nickname, playerKey) {
+  const clean = sanitizeHandleClient(nickname);
+  if (clean.length < 3) {
+    return { ok: false, invalid: true, error: 'Enter a 3–12 character handle to play.' };
+  }
+  try {
+    const res = await fetch('/api/handles/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerKey, nickname: clean }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      return { ok: true, nickname: data.nickname || clean };
+    }
+    if (res.status === 409 || data.taken) {
+      return { ok: false, taken: true, error: data.error || 'That handle is already taken. Try another!' };
+    }
+    if (res.status === 400) {
+      return { ok: false, invalid: true, error: data.error || 'Use 3–12 letters, numbers, spaces, _ or -.' };
+    }
+    if (res.status === 503 && data.off) {
+      return { ok: true, nickname: clean, offline: true };
+    }
+    return { ok: false, error: data.error || 'Could not verify handle right now. Try again.' };
+  } catch {
+    return { ok: true, nickname: clean, offline: true };
+  }
 }
 
 export function getDailyStreak() {
