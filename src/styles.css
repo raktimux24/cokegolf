@@ -89,6 +89,11 @@ select {
   pointer-events: none;
   z-index: 20;
   gap: 12px;
+  flex-wrap: wrap; /* The buttons go below when a friend's challenge takes the room */
+}
+
+.hud-right {
+  margin-left: auto;
 }
 
 .hud-left,
@@ -1328,10 +1333,81 @@ select {
   color: #4e6380;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 860px) {
   .brand-pill { display: none; }
-  .controls-hint { font-size: 11px; padding: 6px 12px; }
-  .hud { top: 12px; left: 12px; right: 12px; }
+}
+
+/* Phones and narrow windows: score on the first row, buttons on the second */
+@media (max-width: 720px) {
+  .hud {
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .hud-left,
+  .hud-right {
+    display: contents;
+  }
+  .hole-pill,
+  .strokes-pill,
+  .icon-btn {
+    pointer-events: auto;
+  }
+  .hole-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 8px 7px 13px;
+  }
+  .hole-meta {
+    min-width: 0;
+    flex: 1;
+  }
+  .hole-select {
+    width: 100%;
+    height: 24px;
+    text-overflow: ellipsis;
+  }
+  .strokes-pill {
+    gap: 8px;
+    padding: 7px 10px;
+  }
+  .stat-col {
+    min-width: 42px;
+  }
+  .challenge-hud-pill {
+    display: none;
+  }
+  .hud-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+  .toast {
+    top: 126px;
+    max-width: calc(100vw - 32px);
+  }
+  .bottom-hud {
+    left: 12px;
+    right: 12px;
+    transform: none;
+  }
+  /* Two lines when one is too short, and then dots would hang at the end of the first */
+  .controls-hint {
+    font-size: 11px;
+    padding: 6px 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 8px;
+    border-radius: 18px;
+  }
+}
+
+@media (max-width: 520px) {
+  .hint-mouse { column-gap: 14px; }
+  .hint-mouse .hint-sep { display: none; }
 }
 
 @media (max-width: 520px) {
@@ -1342,7 +1418,6 @@ select {
   .title-logo { font-size: 42px; }
   .title-sub { font-size: 13px; margin-bottom: 14px; }
   .mode-grid { grid-template-columns: 1fr; }
-  .challenge-hud-pill { display: none; }
   .leaderboard-card { padding: 20px 16px; }
 }
 
@@ -1448,57 +1523,26 @@ select {
   padding: 9px 12px;
 }
 
-/* Upright phone: score on the first row, buttons on the second */
-@media (max-width: 680px) {
-  .touch .hud {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .touch .hud-left,
-  .touch .hud-right {
-    display: contents;
-  }
-  .touch .hole-pill,
-  .touch .strokes-pill,
-  .touch .hud-actions {
-    pointer-events: auto;
-  }
-  .touch .hole-pill {
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 7px 8px 7px 13px;
-  }
-  .touch .hole-meta {
-    min-width: 0;
-    flex: 1;
-  }
-  .touch .hole-select {
-    width: 100%;
-    height: 24px;
-    text-overflow: ellipsis;
-  }
-  .touch .strokes-pill {
-    gap: 8px;
-    padding: 7px 10px;
-  }
-  .touch .stat-col {
-    min-width: 42px;
-  }
-  .touch .challenge-hud-pill {
-    display: none;
-  }
-  .touch .hud-actions {
-    margin-left: auto;
-  }
+/* Upright phone, where the buttons have a row of their own */
+@media (max-width: 720px) {
   .touch .icon-btn {
     width: 44px;
     height: 44px;
   }
   .touch .power-panel { top: calc(124px + var(--safe-top)); }
   .touch .toast { top: calc(186px + var(--safe-top)); }
+}
 
+@media (max-width: 380px) {
+  .touch .controls-hint { font-size: 11px; padding: 7px 11px; gap: 2px 6px; }
+}
+
+@media (max-width: 350px) {
+  .hint-touch { column-gap: 14px; }
+  .hint-touch .hint-sep { display: none; }
+}
+
+@media (max-width: 680px) {
   .touch .scorecard-card {
     padding: 20px 16px;
     border-radius: 22px;

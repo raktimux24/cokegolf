@@ -1,5 +1,13 @@
 import { encode } from 'uqr';
-import { getDailyStreak, getStoredNickname, hasOwnNickname, saveStoredNickname, saveStreak } from './api.js';
+import {
+  getDailyStreak,
+  getStoredNickname,
+  hasOwnNickname,
+  lastSeenGhostWin,
+  markGhostWinsSeen,
+  saveStoredNickname,
+  saveStreak,
+} from './api.js';
 import { progress } from './progress.js';
 import { adoptKey, recordHoleIds, secretKey } from './records.js';
 import { saveMix } from './map-mix.js';
@@ -52,6 +60,7 @@ export class MoveProgress {
       look: this.looks.code,
       name: hasOwnNickname() ? getStoredNickname() : '',
       streak: getDailyStreak(),
+      seenWin: lastSeenGhostWin(),
       key: secretKey(),
     };
   }
@@ -115,6 +124,7 @@ export class MoveProgress {
       saveMix(merged.mix);
       if (merged.name) saveStoredNickname(merged.name);
       saveStreak(merged.streak);
+      markGhostWinsSeen(merged.seenWin); // Or the same news comes again here
       this.looks.save(merged.look);
       if (merged.key !== own.key) await adoptKey(merged.key, this.incoming.records);
     }
