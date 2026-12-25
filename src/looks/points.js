@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const SHAPES = { glow: 0, star: 1, bubble: 2 };
+const SHAPES = { glow: 0, star: 1, bubble: 2, flake: 3, leaf: 4, bat: 5 };
 
 const VERTEX = `
   attribute float aSize;
@@ -32,6 +32,22 @@ const FRAGMENT = `
       float shine = 1.0 - smoothstep(0.1, 0.2, length(p - vec2(-0.38, -0.4)));
       a = max(0.16 * (1.0 - smoothstep(0.9, 1.0, d)), max(ring * 0.9, shine));
       color = mix(color, vec3(1.0), shine);
+    } else if (uShape == 3) {
+      float turn = mod(atan(p.y, p.x) + 0.5236, 1.0472) - 0.5236;
+      vec2 arm = d * vec2(cos(turn), abs(sin(turn)));
+      float stem = (1.0 - smoothstep(0.07, 0.15, arm.y)) * (1.0 - smoothstep(0.88, 0.98, arm.x));
+      float twig = 1.0 - smoothstep(0.06, 0.13, abs(arm.y - (arm.x - 0.5) * 0.9));
+      a = max(stem, twig * step(0.5, arm.x) * (1.0 - smoothstep(0.76, 0.84, arm.x)));
+    } else if (uShape == 4) {
+      vec2 q = vec2(p.x + p.y, p.y - p.x) * 0.7071;
+      float wide = 0.44 * (1.0 - q.x * q.x);
+      a = 1.0 - smoothstep(wide - 0.08, wide, abs(q.y));
+      color = mix(color, color * 0.55, 1.0 - smoothstep(0.03, 0.09, abs(q.y)));
+    } else if (uShape == 5) {
+      float x = abs(p.x);
+      float top = x < 0.16 ? -0.28 + 1.2 * abs(x - 0.09) * -1.0 : -0.42 * sin((x - 0.1) * 2.6) - 0.05;
+      float low = 0.34 - 0.3 * x - 0.16 * abs(sin(x * 7.0));
+      a = smoothstep(top - 0.05, top + 0.03, p.y) * (1.0 - smoothstep(low - 0.03, low + 0.05, p.y)) * (1.0 - smoothstep(0.93, 1.0, x));
     } else {
       a = 1.0 - smoothstep(0.35, 1.0, d);
     }

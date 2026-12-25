@@ -162,6 +162,42 @@
   outline-offset: 2px;
 }
 
+.look-option {
+  position: relative;
+}
+
+.look-option.locked > svg:first-child {
+  opacity: 0.38;
+}
+
+.look-option.locked > span {
+  color: var(--ink-muted);
+}
+
+.look-option .look-lock {
+  display: none;
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-muted);
+}
+
+.look-option.locked .look-lock {
+  display: block;
+}
+
+.looks-locked {
+  margin: 10px 22px 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(26, 36, 51, 0.07);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .looks-footer {
   padding: 14px 22px 20px;
 }

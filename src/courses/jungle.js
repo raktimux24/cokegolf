@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MATS } from '../holes.js';
 import { makeHole } from './hole-kit.js';
 import { Faces, sheet } from './mesh.js';
-import { circle, distanceToEdge, laneEdges, loopOf, roundedRect } from './outline.js';
+import { circle, depthsOn, distanceToEdge, laneEdges, loopOf, roundedRect } from './outline.js';
 import { ICE_DRAG, add, barrel, block, flower, paint, patrol, pattern, pebble, point, smooth, spike, waterMat } from './props.js';
 
 // The fifteen holes of the Jungle: a rainforest with a river, treetops and an overgrown temple
@@ -18,15 +18,20 @@ function outlineOf(strokes, { melt = 0.5, near = 6.8 } = {}) {
   const STEP = 0.2;
   const [cols, rows] = [52, 76];
   const at = (i) => ({ x: -5.2 + (i % cols) * STEP, z: -7.9 + Math.floor(i / cols) * STEP });
-  const depth = ({ x, z }) =>
-    strokes.reduce((nearest, [ax, az, ar, bx = ax, bz = az, br = ar]) => {
-      const [dx, dz] = [bx - ax, bz - az];
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - ar - (br - ar) * t;
+  const ends = strokes.map(([x, z, r, x2 = x, z2 = z, r2 = r]) => ({ a: { x, z }, dx: x2 - x, dz: z2 - z, r, grows: r2 - r }));
+  const depth = (x, z) => {
+    let nearest = 99;
+    for (const { a, dx, dz, r, grows } of ends) {
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const ox = x - a.x - dx * t;
+      const oz = z - a.z - dz * t;
+      const d = Math.sqrt(ox * ox + oz * oz) - r - grows * t;
       const blend = Math.max(0, melt - Math.abs(d - nearest)) / melt;
-      return Math.min(d, nearest) - (blend * blend * melt) / 4;
-    }, 99);
-  const field = Array.from({ length: cols * rows }, (_, i) => Math.max(depth(at(i)), at(i).z - near) || 1e-6);
+      nearest = Math.min(d, nearest) - (blend * blend * melt) / 4;
+    }
+    return nearest;
+  };
+  const field = depthsOn(cols, rows, STEP, at, (x, z) => Math.max(depth(x, z), z - near) || 1e-6);
 
   // Where the edge crosses the sides of a grid of triangles, and which crossings are joined
   const crossings = new Map();
@@ -41,8 +46,9 @@ function outlineOf(strokes, { melt = 0.5, near = 6.8 } = {}) {
   for (let i = 0; i < cols * (rows - 1); i++) {
     if (i % cols === cols - 1) continue;
     for (const [a, b, c] of [[i, i + 1, i + cols], [i + 1, i + cols, i + cols + 1]]) {
-      const ends = [[a, b], [b, c], [c, a]].filter(([p, q]) => field[p] > 0 !== field[q] > 0).map(([p, q]) => cross(p, q));
-      if (ends.length) ends.forEach((e, n) => e.next.push(ends[1 - n]));
+      if (field[a] > 0 === field[b] > 0 && field[b] > 0 === field[c] > 0) continue;
+      const pair = [[a, b], [b, c], [c, a]].filter(([p, q]) => field[p] > 0 !== field[q] > 0).map(([p, q]) => cross(p, q));
+      pair.forEach((e, n) => e.next.push(pair[1 - n]));
     }
   }
   const loops = [];
@@ -245,7 +251,6 @@ function createElephantTrunk() {
   const strokes = line.slice(0, -1).map((a, i) => [a.x, a.z, wide(i / 36), line[i + 1].x, line[i + 1].z, wide((i + 1) / 36)]);
   const ears = [-1, 1].map((s) => [s * 2.1, 3.0, 1.15, s * 2.95, 2.3, 1.42]);
   const [loop] = outlineOf([[0, 7.5, 1.05, 0, 4, 1.05], [0, 2.7, 1.75, 0, 1.6, 1.45], ...ears, ...strokes], { melt: 0.3 });
-  const [hide] = outlineOf([[0, 2.7, 1.75, 0, 1.6, 1.45], ...ears, ...strokes], { melt: 0.3, near: 4.4 });
   const nuts = [[-1.55, -1.75], [0.75, -4.15]].map(([x, z]) => ({ x, z, r: 0.21, restitution: 0.7, material: 'wood', built: true }));
   return makeHole({
     id: 502,
@@ -255,6 +260,7 @@ function createElephantTrunk() {
     camera: { yaw: 0, pitch: 0.58, dist: 9.6 },
     areas: [{ loop, cell: 0.4 }],
     decorate(group) {
+      const [hide] = outlineOf([[0, 2.7, 1.75, 0, 1.6, 1.45], ...ears, ...strokes], { melt: 0.3, near: 4.4 });
       group.add(sheet({ loop: hide, cell: 0.8, lift: 0.012 }, paint(0x9aa7b8, 0.9)));
       const pink = paint(0xf0b3b8, 0.9);
       ears.forEach(([x, z, r, x2, z2, r2]) => group.add(sheet({ loop: outlineOf([[x * 1.12, z, r - 0.42, x2, z2, r2 - 0.32]])[0], cell: 0.8, lift: 0.018 }, pink)));
@@ -364,7 +370,6 @@ function createToucan() {
   const beak = line.slice(0, -1).map((a, i) => [a.x, a.z, wide(i / 36), line[i + 1].x, line[i + 1].z, wide((i + 1) / 36)]);
   const head = [-0.75, 2.2, 2.35];
   const [loop] = outlineOf([[0, 7.5, 1.1, 0, 4.4, 1.1], head, ...beak], { melt: 0.25 });
-  const [bill] = outlineOf(beak.slice(7), { melt: 0.1 });
   const onBeak = (x, z) => besideLine(line, x, z).t > 0.27;
   const eye = { x: 0.35, z: 2.45, r: 0.4, restitution: 0.8, material: 'wood', built: true };
   const berry = { x: 2.4, z: -3.4, r: 0.26, restitution: 0.7, material: 'wood', built: true };
@@ -380,6 +385,7 @@ function createToucan() {
       const black = paint(0x262c3a, 0.7);
       group.add(sheet({ loop: outlineOf([head, ...beak.slice(0, 10)], { melt: 0.25 })[0], cell: 0.8, lift: 0.004 }, black));
       group.add(sheet({ loop: outlineOf([[-1.5, 1.6, 0.95, -0.7, 0.75, 0.6]])[0], cell: 0.8, lift: 0.008 }, paint(0xfff1b8)));
+      const [bill] = outlineOf(beak.slice(7), { melt: 0.1 });
       group.add(sheet({ loop: bill, cell: 0.8, lift: 0.006 }, paint(0xff9a1f, 0.35)));
       // The bill's colors: yellow along the top, and red bands and a red tip
       const part = (from, to) => line.slice(from, to + 1);
@@ -1359,20 +1365,20 @@ function createLostTemple() {
   });
 }
 
-export const createJungleHoles = () => [
-  createBananaBend(),
-  createElephantTrunk(),
-  createLilyPads(),
-  createToucan(),
-  createCrocCrossing(),
-  createVineSwing(),
-  createTreehouse(),
-  createMonkeyBusiness(),
-  createRopeBridge(),
-  createWaterfall(),
-  createSteppingStones(),
-  createTigerStripes(),
-  createRollingBoulder(),
-  createSnakePit(),
-  createLostTemple(),
+export const JUNGLE_HOLES = [
+  createBananaBend,
+  createElephantTrunk,
+  createLilyPads,
+  createToucan,
+  createCrocCrossing,
+  createVineSwing,
+  createTreehouse,
+  createMonkeyBusiness,
+  createRopeBridge,
+  createWaterfall,
+  createSteppingStones,
+  createTigerStripes,
+  createRollingBoulder,
+  createSnakePit,
+  createLostTemple,
 ];

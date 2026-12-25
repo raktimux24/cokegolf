@@ -1,3 +1,4 @@
+import { HOLE_BY_ID, MAP_HOLE_DEFS } from '../shared/course-data.js';
 import {
   createDuckPond,
   createRabbitBurrows,
@@ -59,58 +60,64 @@ import {
   createPirateShip,
   createSharkBay,
 } from './showtime.js';
-import { createCoastHoles } from './coast.js';
-import { createJungleHoles } from './jungle.js';
-import { createSpookyHoles } from './spooky.js';
-import { createSpaceHoles } from './space.js';
+import { COAST_HOLES } from './coast.js';
+import { JUNGLE_HOLES } from './jungle.js';
+import { SPOOKY_HOLES } from './spooky.js';
+import { SPACE_HOLES } from './space.js';
 
 // Two holes for each spot on the Mountain
-function createMountainHoles() {
-  return [
-    createCloverLeaf(),
-    createPicnicBlanket(),
-    createButterflyGarden(),
-    createHoneycomb(),
-    createDuckPond(),
-    createRabbitBurrows(),
-    createShepherdsCrook(),
-    createCarousel(),
-    createBabblingBrook(),
-    createHayMaze(),
-    createSaguaro(),
-    createMineCartCrossing(),
-    createSandDunes(),
-    createOasis(),
-    createRattlesnakeBend(),
-    createCanyonLeap(),
-    createPinballGulch(),
-    createDustDevil(),
-    createMesaSteps(),
-    createVolcano(),
-    createGoatTrail(),
-    createGhostTown(),
-    createSnowflake(),
-    createSkiSlalom(),
-    createCurlingClub(),
-    createBobsledSpiral(),
-    createPenguinParade(),
-    createThinIce(),
-    createIceCastle(),
-    createSkiJump(),
-  ];
-}
+const MOUNTAIN_HOLES = [
+  createCloverLeaf,
+  createPicnicBlanket,
+  createButterflyGarden,
+  createHoneycomb,
+  createDuckPond,
+  createRabbitBurrows,
+  createShepherdsCrook,
+  createCarousel,
+  createBabblingBrook,
+  createHayMaze,
+  createSaguaro,
+  createMineCartCrossing,
+  createSandDunes,
+  createOasis,
+  createRattlesnakeBend,
+  createCanyonLeap,
+  createPinballGulch,
+  createDustDevil,
+  createMesaSteps,
+  createVolcano,
+  createGoatTrail,
+  createGhostTown,
+  createSnowflake,
+  createSkiSlalom,
+  createCurlingClub,
+  createBobsledSpiral,
+  createPenguinParade,
+  createThinIce,
+  createIceCastle,
+  createSkiJump,
+];
 
 const MAP_BUILDERS = {
-  mountain: createMountainHoles,
-  coast: createCoastHoles,
-  jungle: createJungleHoles,
-  spooky: createSpookyHoles,
-  space: createSpaceHoles,
+  mountain: MOUNTAIN_HOLES,
+  coast: COAST_HOLES,
+  jungle: JUNGLE_HOLES,
+  spooky: SPOOKY_HOLES,
+  space: SPACE_HOLES,
 };
 
-// The holes that are only on one of the maps. MAP_HOLE_DEFS in shared/course-data.js lists where each stands
+// The holes that are only on one of the maps. MAP_HOLE_DEFS in shared/course-data.js lists where each stands,
+// in the same order
 export function createMapHoles(mapId) {
-  return MAP_BUILDERS[mapId]();
+  return MAP_BUILDERS[mapId].map((create) => create());
+}
+
+// One of them, for the server: it has no time to build a whole map while a player waits
+export function createMapHole(holeId) {
+  const { map } = HOLE_BY_ID.get(holeId);
+  const place = MAP_HOLE_DEFS.filter((h) => h.map === map).findIndex((h) => h.id === holeId);
+  return MAP_BUILDERS[map][place]();
 }
 
 // The holes that are only in the Daily

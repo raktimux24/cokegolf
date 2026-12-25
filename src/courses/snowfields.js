@@ -245,7 +245,7 @@ export function createIceCastle() {
   const bridge = 1.05;
   const yard = { x: 3.1, front: -0.1, back: -7.2 };
   const door = 0.85;
-  const gate = { ...solid(-door, door, -0.42, -0.18), vx: 0 };
+  const gate = { ...solid(-door, door, -0.42, -0.18), move: true }; // It opens and shuts
   const guard = patrol({ x: 0, z: -5.0, reach: 1.9, speed: 0.8, halfW: 0.4, halfD: 0.2 });
   const keep = [[-1.2, -4.0], [1.2, -4.0], [1.2, -2.2], [-1.2, -2.2]].map(point);
   const loop = [

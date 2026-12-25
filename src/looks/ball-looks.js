@@ -28,12 +28,16 @@ export class BallLooks {
 
   change(part) {
     this.look = parseLook(Object.values({ ...this.look, ...part }).join('.'));
+    this.save(this.code);
+    this.putOn();
+  }
+
+  save(code) {
     try {
-      localStorage.setItem(KEY_LOOK, this.code);
+      localStorage.setItem(KEY_LOOK, code);
     } catch {
       // ignore: the look still holds until the page closes
     }
-    this.putOn();
   }
 
   putOn() {

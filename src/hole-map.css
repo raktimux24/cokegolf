@@ -941,6 +941,58 @@
   font-weight: 700;
 }
 
+.map-card-prize {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 16px 12px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.map-card-prize svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.map-card-prize.won {
+  color: var(--ink);
+}
+
+.map-top {
+  gap: 10px;
+}
+
+.map-tally {
+  margin-left: auto;
+}
+
+.map-done-prize {
+  margin: -4px 0 18px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(26, 36, 51, 0.06);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.map-done-prizes svg {
+  width: 56px;
+  height: 56px;
+  margin: 0 6px;
+}
+
+.map-done-prize p {
+  margin: 6px 0 12px;
+}
+
+.lb-table small {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .map-weather i,
   .map-animal,

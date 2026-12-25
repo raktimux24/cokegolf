@@ -78,6 +78,10 @@ function formatCountdown(seconds) {
   return `${h}h ${m}m left`;
 }
 
+function toParText(n) {
+  return n === 0 ? 'par' : n > 0 ? `+${n}` : `−${-n}`;
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -610,6 +614,10 @@ export class GameUI {
       return;
     }
     this.el.lbMeta.textContent = 'Fewest strokes wins, then the shortest roll. Aiming time never counts.';
+    this.addBoardRows(board, ({ strokes }) => strokes);
+  }
+
+  addBoardRows(board, strokesCell) {
     const rows = board.top.map((r, i) => ({ ...r, rank: i + 1 }));
     if (board.mine && !rows.some((r) => r.id === board.mine.id)) rows.push({ ...board.mine, nickname: 'You' });
     for (const row of rows) {
@@ -618,11 +626,35 @@ export class GameUI {
       tr.innerHTML = `
         <td><strong>${row.rank === 1 ? '👑' : row.rank}</strong></td>
         <td><strong>${escapeHtml(row.nickname)}</strong></td>
-        <td>${row.strokes}</td>
+        <td>${strokesCell(row)}</td>
         <td>${secondsText(row.ms)}</td>
       `;
       this.el.lbBody.append(tr);
     }
+  }
+
+  // ---------------- One Map's Leaderboard ----------------
+  showMapBoardLoading(map) {
+    this.boardHole = map.id;
+    this.setBoardColumns(['#', 'Player', 'Strokes', 'Roll']);
+    this.el.lbTitle.textContent = map.name;
+    this.el.lbMeta.textContent = 'Loading the leaderboard…';
+    this.el.lbBody.innerHTML = '';
+    this.el.leaderboardOverlay.classList.remove('hidden');
+  }
+
+  renderMapBoard(map, board) {
+    if (this.boardHole !== map.id) return;
+    if (!board) {
+      this.el.lbMeta.textContent = "The leaderboard couldn't be loaded";
+      return;
+    }
+    const { done, spots } = board;
+    const rule = `Your records on all ${spots} holes, added up. Most under par wins, then the shortest roll.`;
+    const left = board.mine ? '' : done > 0 ? ` You have ${done} of ${spots}.` : ' Finish a hole to start yours.';
+    const first = board.total === 0 ? ` Nobody has all ${spots} yet. Be the first!` : '';
+    this.el.lbMeta.textContent = rule + left + first;
+    this.addBoardRows(board, ({ strokes, under }) => `${strokes} <small>(${toParText(-under)})</small>`);
   }
 
   // null while the round is still saving

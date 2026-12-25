@@ -1348,8 +1348,8 @@ function createGhostManor() {
   });
 }
 
-export const createSpookyHoles = () => [
-  createJackOLantern(), createCandyCorn(), createCornMaze(), createSpiderWeb(), createScarecrow(),
-  createGraveyardShift(), createSkullRock(), createBatWing(), createWitchsCauldron(), createBroomstick(),
-  createBlackCat(), createCreakyStairs(), createHallOfMirrors(), createSwingingAxes(), createGhostManor(),
+export const SPOOKY_HOLES = [
+  createJackOLantern, createCandyCorn, createCornMaze, createSpiderWeb, createScarecrow,
+  createGraveyardShift, createSkullRock, createBatWing, createWitchsCauldron, createBroomstick,
+  createBlackCat, createCreakyStairs, createHallOfMirrors, createSwingingAxes, createGhostManor,
 ];

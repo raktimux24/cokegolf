@@ -83,12 +83,36 @@ export function isInside(loop, x, z) {
   return inside;
 }
 
+// How deep every point of a grid lies inside a shape, row by row. at(i) is a point's place. A point far from
+// the edge has all those around it on its own side, so they aren't measured: that's most of the work of
+// tracing a shape. Their values are only right about which side they're on
+export function depthsOn(cols, rows, cell, at, depth) {
+  const STEEPEST = 1.6; // How much faster than the distance a depth can grow
+  const field = new Float64Array(cols * rows);
+  for (let i = 0; i < field.length; i++) {
+    if (field[i]) continue;
+    const { x, z } = at(i);
+    const d = depth(x, z);
+    field[i] = d;
+    const clear = Math.floor(Math.abs(d) / STEEPEST / cell - 2);
+    const col = i % cols;
+    const row = (i - col) / cols;
+    for (let down = 0; down <= clear && row + down < rows; down++) {
+      const wide = Math.floor(Math.sqrt(clear * clear - down * down));
+      for (let c = Math.max(0, col - wide); c <= Math.min(cols - 1, col + wide); c++) field[(row + down) * cols + c] ||= d;
+    }
+  }
+  return field;
+}
+
 export function distanceToEdge(a, b, x, z) {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const lenSq = dx * dx + dz * dz;
   const t = lenSq ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
-  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+  const ox = x - a.x - dx * t;
+  const oz = z - a.z - dz * t;
+  return Math.sqrt(ox * ox + oz * oz); // Math.hypot is many times slower, and tracing a shape asks this a lot
 }
 
 // A round shape on a lane that comes in from the tee. radius gets an angle from -270 to 90 and says how far
