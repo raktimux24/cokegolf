@@ -1,9 +1,14 @@
 import { Ambience } from './ambience.js';
 
 // Procedural Web Audio sound engine + background music player for Beat My Putt
-const BGM_TRACKS = [
+export const BGM_TRACKS = [
   { title: 'Beyond The Zenith', src: '/audio/beyond_the_zenith.mp3' },
   { title: 'Touching The Horizon', src: '/audio/touching_the_horizon.mp3' },
+  { title: 'Sunlit Fairway', src: '/audio/sunlit_fairway.mp3' },
+  { title: 'Coral Groove', src: '/audio/coral_groove.mp3' },
+  { title: 'Canopy Rhythm', src: '/audio/canopy_rhythm.mp3' },
+  { title: 'Midnight Putt', src: '/audio/midnight_putt.mp3' },
+  { title: 'Starlight Drift', src: '/audio/starlight_drift.mp3' },
 ];
 
 class SoundEngine {
@@ -12,6 +17,7 @@ class SoundEngine {
     this.muted = false;
     this.bgmAudio = null;
     this.lastTrackIdx = -1;
+    this.trackQueue = [];
     this.currentTrack = null;
     this.bgmVolume = 0.28;
     this.place = null;
@@ -37,29 +43,48 @@ class SoundEngine {
     this.ambience.show(place);
   }
 
-  // Pick a background score for each new game (random on first game, then alternates/varies cleanly)
+  // Shuffle-bag track picker: plays every track once in random order before repeating
+  nextTrackIdx() {
+    if (this.trackQueue.length === 0) {
+      const order = BGM_TRACKS.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      // Avoid repeating the track that just finished across queue refills
+      if (order.length > 1 && order[0] === this.lastTrackIdx) {
+        const swap = 1 + Math.floor(Math.random() * (order.length - 1));
+        [order[0], order[swap]] = [order[swap], order[0]];
+      }
+      this.trackQueue = order;
+    }
+    const idx = this.trackQueue.shift();
+    this.lastTrackIdx = idx;
+    return idx;
+  }
+
+  // Pick a background score for each new game (shuffled rotation; advances automatically when a track ends)
   startNewGameMusic() {
     this.init();
-    let idx;
-    if (this.lastTrackIdx === -1) {
-      idx = Math.floor(Math.random() * BGM_TRACKS.length);
-    } else {
-      idx = (this.lastTrackIdx + 1) % BGM_TRACKS.length;
-    }
-    this.lastTrackIdx = idx;
-    const track = BGM_TRACKS[idx];
+    const track = BGM_TRACKS[this.nextTrackIdx()];
     this.currentTrack = track;
 
     if (this.bgmAudio) {
+      this.bgmAudio.onended = null;
       this.bgmAudio.pause();
       this.bgmAudio.currentTime = 0;
     }
 
-    this.bgmAudio = new Audio(track.src);
-    this.bgmAudio.loop = true;
-    this.bgmAudio.muted = this.muted; // iPhones ignore volume changes from a page, but not this
-    this.bgmAudio.volume = this.muted ? 0 : this.bgmVolume;
-    this.bgmAudio.play().catch(() => {
+    const audio = new Audio(track.src);
+    audio.muted = this.muted; // iPhones ignore volume changes from a page, but not this
+    audio.volume = this.muted ? 0 : this.bgmVolume;
+    audio.onended = () => {
+      if (this.bgmAudio === audio) {
+        this.startNewGameMusic();
+      }
+    };
+    this.bgmAudio = audio;
+    audio.play().catch(() => {
       // Ignore autoplay promise rejection if user gesture hasn't unlocked audio yet
     });
     return track;
