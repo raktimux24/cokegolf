@@ -26,6 +26,8 @@ function distanceToWall(w, x, z) {
   return Math.hypot(x - w.x1 - t * dx, z - w.z1 - t * dz);
 }
 
+const HIGHEST_STEP = 0.19; // The ball bounces off anything higher
+
 // Plays a hole the way a fair human does: it knows the way to the cup, aims along it, and misses a little.
 // What it plays is recorded with the game's own recorder
 export class Robot {
@@ -87,7 +89,7 @@ export class Robot {
       for (const step of NEIGHBOURS) {
         const j = i + step;
         if (!cells[j] || !cells[i] || Math.abs((j % WIDE) - (i % WIDE)) > 1) continue;
-        if (cells[j].ground && cells[i].ground && cells[i].h - cells[j].h > 0.25) continue; // Too high a step
+        if (cells[j].ground && cells[i].ground && cells[i].h - cells[j].h > HIGHEST_STEP) continue;
         reach(j, CELL * (Math.abs(step) === 1 || Math.abs(step) === WIDE ? 1 : 1.414) * (cells[j].ground ? 1 : 4));
       }
       for (const t of hole.tunnels || []) {
@@ -102,10 +104,16 @@ export class Robot {
     return Math.min(this.far[i] ?? 1e9, ...NEIGHBOURS.map((n) => this.far[i + n] ?? 1e9));
   }
 
+  // Whether the ball can roll there in a straight line
   canSee(x, z, tx, tz) {
     const len = Math.hypot(tx - x, tz - z);
+    let height = Infinity;
     for (let s = 0.15; s < len; s += 0.1) {
-      if (!this.isFree(x + ((tx - x) * s) / len, z + ((tz - z) * s) / len)) return false;
+      const [sx, sz] = [x + ((tx - x) * s) / len, z + ((tz - z) * s) / len];
+      if (!this.isFree(sx, sz)) return false;
+      const next = this.hole.surfaceAt(sx, sz).height;
+      if (next - height > HIGHEST_STEP) return false;
+      height = next;
     }
     return true;
   }
